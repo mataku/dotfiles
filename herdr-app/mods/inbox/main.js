@@ -37,11 +37,13 @@ export function pruneDone(done, items) {
   return Object.fromEntries(Object.entries(done).filter(([key]) => keys.has(key)));
 }
 
-export function mergeResults(previous, results, now) {
+export function mergeResults(previous, results, now, done = {}) {
   const loaded = new Set(results.filter((result) => Array.isArray(result.items)).map((result) => result.source));
   const reported = new Set(results.map((result) => result.source));
-  const kept = previous.items.filter((item) => !loaded.has(item.source));
   const fresh = results.flatMap((result) => (Array.isArray(result.items) ? result.items : []));
+  const freshKeys = new Set(fresh.map(keyOf));
+  // Why an item the source stopped reporting stays until it is done here: the source drops an item read elsewhere or pushed past its page, and neither means it was handled in this inbox.
+  const kept = previous.items.filter((item) => !loaded.has(item.source) || (!freshKeys.has(keyOf(item)) && !isDone(item, done)));
   const errors = Object.fromEntries([
     ...Object.entries(previous.errors).filter(([source]) => !reported.has(source)),
     ...results.filter((result) => !Array.isArray(result.items)).map((result) => [result.source, textOf(result.error) || "failed"]),
@@ -263,11 +265,11 @@ async function refresh() {
   if ((results === null) !== (shared(OFFLINE_KEY) === true)) setShared(OFFLINE_KEY, results === null);
   if (results === null) return;
   const known = forSources(readState(shared(STATE_KEY)), SOURCES.map((source) => source.id));
-  const state = mergeResults(known, results, Date.now());
+  const done = readDone(shared(DONE_KEY));
+  const state = mergeResults(known, results, Date.now(), done);
   setShared(STATE_KEY, state);
   // Why only after every source loaded: a failed load keeps its old items, and pruning against a partial list would bring finished items back on the next success.
   if (!results.every((result) => Array.isArray(result.items))) return;
-  const done = readDone(shared(DONE_KEY));
   const kept = pruneDone(done, state.items);
   if (Object.keys(kept).length !== Object.keys(done).length) setShared(DONE_KEY, kept);
 }

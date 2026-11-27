@@ -80,10 +80,22 @@ test("forgets done marks whose items are gone", () => {
   assert.deepEqual(pruneDone(done, [item({ id: "1" })]), { "github:1": 1000 });
 });
 
-test("replaces a source's items when its load succeeds", () => {
+test("keeps an unfinished item that its source no longer reports", () => {
   const previous = { items: [item({ id: "1" })], errors: {}, fetchedAt: 1 };
   const next = mergeResults(previous, [{ source: "github", items: [item({ id: "2" })] }], 50);
-  assert.deepEqual(next, { items: [item({ id: "2" })], errors: {}, fetchedAt: 50 });
+  assert.deepEqual(next, { items: [item({ id: "1" }), item({ id: "2" })], errors: {}, fetchedAt: 50 });
+});
+
+test("drops a finished item that its source no longer reports", () => {
+  const previous = { items: [item({ id: "1" })], errors: {}, fetchedAt: 1 };
+  const next = mergeResults(previous, [{ source: "github", items: [] }], 50, { "github:1": 1000 });
+  assert.deepEqual(next.items, []);
+});
+
+test("takes the reported copy of an item over the stored one", () => {
+  const previous = { items: [item({ id: "1", updatedAt: 1000 })], errors: {}, fetchedAt: 1 };
+  const next = mergeResults(previous, [{ source: "github", items: [item({ id: "1", updatedAt: 2000 })] }], 50);
+  assert.deepEqual(next.items, [item({ id: "1", updatedAt: 2000 })]);
 });
 
 test("keeps a source's last items when its load fails", () => {
@@ -95,7 +107,7 @@ test("keeps a source's last items when its load fails", () => {
 test("leaves other sources' items alone", () => {
   const note = toItem("notes", { id: "a", title: "Read the spec" });
   const previous = { items: [item({ id: "1" }), note], errors: { notes: "old" }, fetchedAt: 1 };
-  const next = mergeResults(previous, [{ source: "github", items: [] }], 50);
+  const next = mergeResults(previous, [{ source: "github", items: [] }], 50, { "github:1": 1000 });
   assert.deepEqual(next, { items: [note], errors: { notes: "old" }, fetchedAt: 50 });
 });
 
