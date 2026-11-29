@@ -71,6 +71,41 @@ test('adds a top-level task after the last one', async () => {
   expect(progressOf(plan.tasks)).toBe(0.4)
 })
 
+test('inserts top-level tasks after a given sibling and keeps every existing id', async () => {
+  const plan = applyUpdate(sample(), { add: [{ after: '2', tasks: [{ title: 'Review' }, { title: 'Fix' }] }] })
+  expect(plan.tasks.map(t => [t.id, t.title])).toEqual([
+    ['1', 'Research'],
+    ['2', 'Build'],
+    ['4', 'Review'],
+    ['5', 'Fix'],
+    ['3', 'CI'],
+  ])
+})
+
+test('inserts subtasks after a given sibling under a parent', async () => {
+  const plan = applyUpdate(sample(), { add: [{ parent: '2', after: '2.1', tasks: [{ title: 'Layout' }] }] })
+  expect(plan.tasks[1]?.children.map(c => [c.id, c.title])).toEqual([
+    ['2.1', 'Tree'],
+    ['2.3', 'Layout'],
+    ['2.2', 'Bar'],
+  ])
+})
+
+test('inserts after the last sibling like a plain add', async () => {
+  const plan = applyUpdate(sample(), { add: [{ after: '3', tasks: [{ title: 'Docs' }] }] })
+  expect(plan.tasks.map(t => t.id)).toEqual(['1', '2', '3', '4'])
+})
+
+test('refuses an after that is not a sibling in the target list', async () => {
+  expect(failure(() => applyUpdate(sample(), { add: [{ after: '2.1', tasks: [{ title: 'A' }] }] }))).toMatch(
+    /"2\.1" is not a top-level task/,
+  )
+  expect(failure(() => applyUpdate(sample(), { add: [{ parent: '2', after: '3', tasks: [{ title: 'A' }] }] }))).toMatch(
+    /"3" is not a subtask of "2"/,
+  )
+  expect(failure(() => applyUpdate(sample(), { add: [{ after: '9', tasks: [{ title: 'A' }] }] }))).toMatch(/unknown task id "9"/)
+})
+
 test('updates a status, a note and a title by id', async () => {
   const plan = applyUpdate(sample(), {
     updates: [

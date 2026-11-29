@@ -57,7 +57,7 @@ const SET_SPEC: ToolSpec = {
 const UPDATE_SPEC: ToolSpec = {
   name: 'plan_update',
   description:
-    'Updates the plan recorded with plan_set. Mark a task in_progress when you start it and done as soon as it is finished, one call for both when they happen together; mark it blocked with a note when you cannot go on. A status set on a task with subtasks applies to its subtasks. add appends new tasks at the top level or under parent.',
+    'Updates the plan recorded with plan_set. Mark a task in_progress when you start it and done as soon as it is finished, one call for both when they happen together; mark it blocked with a note when you cannot go on. A status set on a task with subtasks applies to its subtasks. add puts new tasks at the top level or under parent, right after the sibling named by after, or at the end when after is left out; existing ids never change.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -80,6 +80,10 @@ const UPDATE_SPEC: ToolSpec = {
           type: 'object',
           properties: {
             parent: { type: 'string', description: 'The id of the task to add under. Left out, the top level.' },
+            after: {
+              type: 'string',
+              description: 'The id of a task at that level to add right after, to insert between existing tasks. Left out, the end.',
+            },
             tasks: { type: 'array', items: TASK_SCHEMA },
           },
           required: ['tasks'],

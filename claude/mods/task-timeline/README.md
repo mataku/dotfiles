@@ -6,7 +6,7 @@ A Claude Code mod (function hooks) that lets the agent keep a weighted task plan
 
 - The agent gets two tools, listed from the first request:
   - `plan_set` records a title and a task tree, replacing any earlier plan. A task has a `title` and optionally an `id`, a `weight`, a `status`, a `note` and `children` (up to 4 levels, 200 tasks in all).
-  - `plan_update` changes tasks by id (`status`, `note`, `title`) and appends tasks at the top level or under a parent.
+  - `plan_update` changes tasks by id (`status`, `note`, `title`) and adds tasks at the top level or under a parent, at the end or right after a sibling named by `after`. Existing ids never change: a task inserted between `2` and `3` gets the next free number, `4`.
 - A status is one of `pending`, `in_progress`, `done` and `blocked`. Only tasks without subtasks carry one; a status set on a task with subtasks applies to its subtasks, and a parent shows the status its subtasks add up to.
 - The pane opens when a plan is recorded and closes when the plan goes:
 

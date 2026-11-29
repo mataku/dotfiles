@@ -153,17 +153,32 @@ const updated = (tasks: Task[], raw: unknown): Task[] => {
   })
 }
 
+const insertedAfter = (siblings: Task[], after: string | undefined, inserted: Task[], place: string): Task[] => {
+  if (after === undefined) return [...siblings, ...inserted]
+  const index = siblings.findIndex(t => t.id === after)
+  if (index === -1) return fail(`"${after}" is not ${place}`)
+  return [...siblings.slice(0, index + 1), ...inserted, ...siblings.slice(index + 1)]
+}
+
 const added = (tasks: Task[], raw: unknown): Task[] => {
   if (!isRecord(raw)) return fail('each addition must be an object')
   const taken = new Set(allOf(tasks).map(t => t.id))
   if (listOf(raw.tasks, 'tasks').length === 0) return fail('an addition needs at least one task')
-  if (raw.parent === undefined) return [...tasks, ...buildTasks(raw.tasks, '', tasks.length + 1, 1, taken)]
+  const after = raw.after === undefined ? undefined : knownId(tasks, raw.after)
+  if (raw.parent === undefined) {
+    return insertedAfter(tasks, after, buildTasks(raw.tasks, '', tasks.length + 1, 1, taken), 'a top-level task')
+  }
   const parent = knownId(tasks, raw.parent)
   const depth = (depthOf(tasks, parent) ?? 1) + 1
   return mapTask(tasks, parent, task => ({
     ...task,
     status: 'pending',
-    children: [...task.children, ...buildTasks(raw.tasks, task.id, task.children.length + 1, depth, taken)],
+    children: insertedAfter(
+      task.children,
+      after,
+      buildTasks(raw.tasks, task.id, task.children.length + 1, depth, taken),
+      `a subtask of "${parent}"`,
+    ),
   }))
 }
 
