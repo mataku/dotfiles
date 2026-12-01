@@ -337,29 +337,32 @@ export function createInbox(nikol, now = () => Date.now()) {
     );
   }
 
-  function view() {
-    const switchButton = ui.button("switch", [ui.row([ui.text(model.enabled ? "On" : "Off", { style: "dim", grow: false })], { padding: 5 })], { tooltip: model.enabled ? "Turn off" : "Turn on", selected: model.enabled });
-    if (!model.enabled) {
-      return ui.column([ui.row([ui.text("Off. Nothing is loaded until it is turned on.", { style: "dim" }), switchButton], { gap: 8 })], { gap: 8 });
-    }
+  function headerParts() {
+    const toggle = ui.switch("switch", model.enabled);
+    if (!model.enabled) return [toggle];
+    const count = waiting().length;
+    const status = model.loading ? "Updating…" : model.offline ? "Offline" : model.state.fetchedAt ? `Updated ${clockOf(model.state.fetchedAt)}` : "Not loaded yet";
+    return [
+      ...(count > 0 ? [ui.text(String(count), { style: "dim", grow: false })] : []),
+      ui.fill(),
+      ui.text(status, { style: "dim", grow: false }),
+      model.loading ? ui.row([ui.spinner({ size: 14, color: "dim" })], { padding: 5 }) : iconButton("reload", ui.icon("reload.svg", { size: 14, color: "dim" }), "Reload"),
+      toggle,
+    ];
+  }
+
+  function body() {
+    if (!model.enabled) return ui.text("Off. Nothing is loaded until it is turned on.", { style: "dim" });
     const items = waiting();
     const at = now();
-    const status = model.loading ? "Updating…" : model.offline ? "Offline" : model.state.fetchedAt ? `Updated ${clockOf(model.state.fetchedAt)}` : "Not loaded yet";
-    const header = ui.row(
-      [
-        ui.text(items.length > 0 ? `${items.length} waiting` : "", { style: "dim" }),
-        ui.text(status, { style: "dim", grow: false }),
-        model.loading ? ui.row([ui.spinner({ size: 14, color: "dim" })], { padding: 5 }) : iconButton("reload", ui.icon("reload.svg", { size: 14, color: "dim" }), "Reload"),
-        switchButton,
-      ],
-      { gap: 8, height: 32 },
-    );
     const errors = Object.entries(model.state.errors).map(([source, message]) => ui.text(`${labelOf(source)}: ${message}`, { color: "status.blocked", maxLines: 1 }));
-    const body = items.length === 0
+    const list = items.length === 0
       ? [ui.text(model.state.fetchedAt ? "Nothing waiting" : "Waiting for the first update…", { style: "dim" })]
       : [ui.scroll(items.map((item) => rowView(item, at)), { gap: 1 })];
-    return ui.column([header, ...errors, ui.divider(), ...body], { gap: 6 });
+    return ui.column([...errors, ...list], { gap: 6 });
   }
+
+  const view = () => ui.panel({ header: headerParts(), body: body() });
 
   const redraw = () => {
     showBadge();

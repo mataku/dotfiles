@@ -257,8 +257,10 @@ function fakeNikol(files = {}) {
   const badges = [];
   const dockCounts = [];
   const copied = [];
-  const ui = Object.fromEntries(["column", "row", "text", "scroll", "icon", "spinner", "divider"].map((type) => [type, node(type)]));
+  const ui = Object.fromEntries(["column", "row", "text", "scroll", "icon", "spinner", "divider", "panel"].map((type) => [type, node(type)]));
   ui.button = (id, children, options) => ({ type: "button", id, children, ...options });
+  ui.switch = (id, on) => ({ type: "switch", id, on });
+  ui.fill = () => ({ type: "fill" });
   return {
     runs,
     timers,
@@ -361,4 +363,16 @@ test("turning it off stops polling", () => {
   const count = nikol.runs.length;
   mod.event("timer", { id: poll });
   assert.equal(nikol.runs.length, count);
+});
+
+test("the switch sits at the right end of the title row and shows whether it is on", () => {
+  const nikol = fakeNikol();
+  const mod = createInbox(nikol, () => 5000);
+  mod.start();
+  assert.deepEqual(mod.render().first.header, [{ type: "switch", id: "switch", on: false }]);
+  mod.event("click", { id: "switch" });
+  loadOnce(mod, [notification()]);
+  const header = mod.render().first.header;
+  assert.deepEqual(header.at(-1), { type: "switch", id: "switch", on: true });
+  assert.deepEqual(header.slice(0, 2), [{ type: "text", first: "1", style: "dim", grow: false }, { type: "fill" }]);
 });
