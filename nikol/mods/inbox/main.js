@@ -201,6 +201,7 @@ export function createInbox(nikol, now = () => Date.now()) {
   };
   let tree = null;
   let badge;
+  let dockCount;
 
   const waiting = () => pending(model.state.items, model.done);
 
@@ -209,10 +210,16 @@ export function createInbox(nikol, now = () => Date.now()) {
   }
 
   function showBadge() {
-    const shown = model.enabled && waiting().length > 0;
-    if (shown === badge) return;
-    badge = shown;
-    nikol.button.badge(shown);
+    const count = model.enabled ? waiting().length : 0;
+    const shown = count > 0;
+    if (shown !== badge) {
+      badge = shown;
+      nikol.button.badge(shown);
+    }
+    if (count !== dockCount) {
+      dockCount = count;
+      nikol.dock.badge(count);
+    }
   }
 
   function schedule() {

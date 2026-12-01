@@ -255,6 +255,7 @@ function fakeNikol(files = {}) {
   const runs = [];
   const timers = [];
   const badges = [];
+  const dockCounts = [];
   const copied = [];
   const ui = Object.fromEntries(["column", "row", "text", "scroll", "icon", "spinner", "divider"].map((type) => [type, node(type)]));
   ui.button = (id, children, options) => ({ type: "button", id, children, ...options });
@@ -262,12 +263,14 @@ function fakeNikol(files = {}) {
     runs,
     timers,
     badges,
+    dockCounts,
     copied,
     files,
     ui,
     exec: (id, program, args, options) => runs.push({ id, program, args, options }),
     timer: { after: (millis, id) => timers.push({ millis, id }) },
     button: { badge: (on) => badges.push(on) },
+    dock: { badge: (count) => dockCounts.push(count) },
     clipboard: { write: (text) => copied.push(text) },
     data: {
       read: (path) => files[path] ?? null,
@@ -298,6 +301,7 @@ test("is off until it is turned on, then loads and polls", () => {
   assert.equal(JSON.parse(nikol.files["state.json"]).fetchedAt, 5000);
   assert.deepEqual(nikol.timers.at(-1), { millis: 300000, id: "poll:1" });
   assert.equal(nikol.badges.at(-1), true);
+  assert.deepEqual(nikol.dockCounts, [0, 1]);
 });
 
 test("loads nothing while the network is down", () => {
@@ -318,6 +322,7 @@ test("marking an item done hides it, keeps the mark and clears the dot", () => {
   mod.event("click", { id: "done:github:100" });
   assert.deepEqual(JSON.parse(nikol.files["done.json"]), { "github:100": Date.parse("2026-11-20T14:01:59Z") });
   assert.equal(nikol.badges.at(-1), false);
+  assert.equal(nikol.dockCounts.at(-1), 0);
   const again = createInbox(fakeNikol({ ...nikol.files }));
   again.start();
   assert.equal(pending(again.model.state.items, again.model.done).length, 0);
