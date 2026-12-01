@@ -68,6 +68,9 @@ export function rowsOf(tasks, depth = 0, rails = []) {
   });
 }
 
+const LINE_HEIGHT = 1.212;
+const ROW_PADDING = 6;
+
 function rowView({ task, depth, rails, branch, first }) {
   const noted = task.note !== "" && (task.status === "in_progress" || task.status === "blocked");
   return nikol.ui.item(task.title, {
@@ -80,6 +83,8 @@ function rowView({ task, depth, rails, branch, first }) {
     up: !first,
     down: rails[depth],
     titleColor: task.status === "done" ? "dim" : "fg",
+    lineHeight: LINE_HEIGHT,
+    padding: ROW_PADDING,
   });
 }
 
@@ -87,9 +92,9 @@ function planView(plan) {
   const { ui } = nikol;
   return ui.column(
     [
-      ui.text(plan.title, { style: "heading", maxLines: 2 }),
+      ui.text(plan.title, { style: "heading", maxLines: 2, lineHeight: LINE_HEIGHT }),
       ui.progress(leavesOf(plan.tasks).map((task) => ({ color: COLORS[task.status], share: task.share }))),
-      ui.text(`${plan.percent}%  ${plan.done}/${plan.total} tasks  ${plan.agent}`, { style: "dim", maxLines: 1 }),
+      ui.text(`${plan.percent}%  ${plan.done}/${plan.total} tasks  ${plan.agent}`, { style: "dim", maxLines: 1, lineHeight: LINE_HEIGHT }),
       ui.spacer(4),
       ui.scroll(rowsOf(plan.tasks).map(rowView)),
     ],
