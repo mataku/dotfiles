@@ -402,7 +402,7 @@ test("an item's title is as small as its labels but in the text color, with room
   mod.event("click", { id: "switch" });
   loadOnce(mod, [notification()]);
   const list = mod.render().first.body.first.at(-1);
-  assert.equal(list.gap, 4);
+  assert.equal(list.gap, 8);
   const title = list.first[0].children[0].first[0].first[1];
   assert.deepEqual([title.style, title.color], ["dim", "fg"]);
 });

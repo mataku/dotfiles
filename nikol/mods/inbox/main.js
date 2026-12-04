@@ -362,7 +362,7 @@ export function createInbox(nikol, now = () => Date.now()) {
     const errors = Object.entries(model.state.errors).map(([source, message]) => inset(ui.text(`${labelOf(source)}: ${message}`, { color: "status.blocked", maxLines: 1 })));
     const list = items.length === 0
       ? [inset(ui.text(model.state.fetchedAt ? "Nothing waiting" : "Waiting for the first update…", { style: "dim" }))]
-      : [ui.scroll(items.map((item) => rowView(item, at)), { gap: 4 })];
+      : [ui.scroll(items.map((item) => rowView(item, at)), { gap: 8 })];
     return ui.column([...errors, ...list], { gap: 6 });
   }
 
