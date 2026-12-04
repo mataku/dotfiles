@@ -387,3 +387,15 @@ test("an item's row centres its time and Done button against a title of one or t
   assert.equal(button.id, "row:github:100");
   assert.equal(button.children[0].align, "center");
 });
+
+test("an item's title is as small as its labels but in the text color, with room between items", () => {
+  const nikol = fakeNikol();
+  const mod = createInbox(nikol, () => 5000);
+  mod.start();
+  mod.event("click", { id: "switch" });
+  loadOnce(mod, [notification()]);
+  const list = mod.render().first.body.first.at(-1);
+  assert.equal(list.gap, 4);
+  const title = list.first[0].children[0].first[0].first[1];
+  assert.deepEqual([title.style, title.color], ["dim", "fg"]);
+});

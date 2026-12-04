@@ -323,7 +323,7 @@ export function createInbox(nikol, now = () => Date.now()) {
             ui.column(
               [
                 ui.row([ui.text(item.reason || labelOf(item.source), { style: "dim", color: "status.done", grow: false, maxLines: 1 }), ui.text(item.context, { style: "dim", maxLines: 1 })], { gap: 6 }),
-                ui.text(item.title, { maxLines: 2 }),
+                ui.text(item.title, { style: "dim", color: "fg", maxLines: 2 }),
               ],
               { gap: 2 },
             ),
@@ -358,7 +358,7 @@ export function createInbox(nikol, now = () => Date.now()) {
     const errors = Object.entries(model.state.errors).map(([source, message]) => ui.text(`${labelOf(source)}: ${message}`, { color: "status.blocked", maxLines: 1 }));
     const list = items.length === 0
       ? [ui.text(model.state.fetchedAt ? "Nothing waiting" : "Waiting for the first update…", { style: "dim" })]
-      : [ui.scroll(items.map((item) => rowView(item, at)), { gap: 1 })];
+      : [ui.scroll(items.map((item) => rowView(item, at)), { gap: 4 })];
     return ui.column([...errors, ...list], { gap: 6 });
   }
 
