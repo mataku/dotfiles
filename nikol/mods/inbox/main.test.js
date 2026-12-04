@@ -424,10 +424,10 @@ test("rows reach near the panel's edges while their text lines up with the inbox
   mod.event("click", { id: "switch" });
   loadOnce(mod, [notification()]);
   const panel = mod.render().first;
-  assert.equal(panel.paddingX, 4);
+  assert.equal(panel.paddingX, 8);
   const [button] = panel.body.first.at(-1).first;
-  assert.deepEqual([button.children[0].paddingX, button.children[0].paddingY], [12, 4]);
+  assert.deepEqual([button.children[0].paddingX, button.children[0].paddingY], [8, 4]);
   loadOnce(mod, []);
   const [empty] = mod.render().first.body.first;
-  assert.deepEqual([empty.type, empty.paddingX, empty.first[0].first], ["row", 12, "Nothing waiting"]);
+  assert.deepEqual([empty.type, empty.paddingX, empty.first[0].first], ["row", 8, "Nothing waiting"]);
 });

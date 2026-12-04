@@ -171,9 +171,10 @@ const POLL_MS = 5 * 60 * 1000;
 const ROW_GAP = 8;
 // Fits the widest age, such as "45m" or "23h", so that the titles of all rows end at the same place.
 const AGE_WIDTH = 28;
-// Why rows inset their own text: the panel's body leaves only PANEL_PADDING_X so that a row's highlight reaches near the edges, as nikol's sidebar rows do.
-const PANEL_PADDING_X = 4;
-const ROW_PADDING_X = 12;
+// Why rows inset their own text: the panel's body leaves only PANEL_PADDING_X so that a row's highlight reaches nearer the edges.
+// The two add up to the title row's 16dp inset, so that a title starts where the inbox's name does.
+const PANEL_PADDING_X = 8;
+const ROW_PADDING_X = 8;
 const ROW_PADDING_Y = 4;
 const STATE_FILE = "state.json";
 const DONE_FILE = "done.json";
