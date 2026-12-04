@@ -41,3 +41,14 @@ iOS simulators and Android emulators beside the terminal, opened from the Simula
 - It stops the adb server after each Android CLI run, unless an Android screen is shown, since the server outlives nikol and keeps it in the Dock as running in the background.
 
 Test it with `node --test nikol/mods/simulators/main.test.js`.
+
+### session-history
+
+A popup of past Claude Code sessions across every folder, newest first, with those of the repository on screen at the top; typing filters them by title, folder and last prompt, and after two characters of Japanese or three of other text also searches the transcripts' text. ↑↓ select, Enter or a click resumes the selected session in a new tab, ⌃O shows or hides the sessions of other folders. It is the herdr.app mod `herdr-app/mods/session-history` moved to nikol's API.
+
+- The session opens in the workspace showing the same git repository, the shown one first, or in a new workspace; nikol types `claude --resume <id>` itself through `run("agent.resume")`. A session already open in a tab is selected instead, and one whose folder is gone says so.
+- Transcripts are read with `find`, `stat` and `rg` through `exec`, at most three at once, since nikol runs four programs of a mod at once and one is kept for a search. The last prompt is cut at 500 characters, so that the scans stay under the 1 MB that `exec` returns.
+- The folders' repositories are found when the popup opens, since nikol lets a mod resume only while it handles a click or a key, not after a program it ran ends. One `sh` walks up from every folder to the nearest `.git`; running `git rev-parse` per folder took 143 ms for 39 folders and held the list back.
+- nikol opens it with the key set for "Open Session history" in Settings, Keyboard Shortcuts.
+
+Test it with `node --test nikol/mods/session-history/main.test.js`.
