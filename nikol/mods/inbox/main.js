@@ -170,6 +170,10 @@ export function isOnline(ended) {
 const POLL_MS = 5 * 60 * 1000;
 const COPIED_MS = 1500;
 const ROW_GAP = 8;
+// Why rows inset their own text: the panel's body leaves only PANEL_PADDING_X so that a row's highlight reaches near the edges, as nikol's sidebar rows do.
+const PANEL_PADDING_X = 4;
+const ROW_PADDING_X = 12;
+const ROW_PADDING_Y = 4;
 const STATE_FILE = "state.json";
 const DONE_FILE = "done.json";
 const SETTINGS_FILE = "settings.json";
@@ -330,7 +334,7 @@ export function createInbox(nikol, now = () => Date.now()) {
             ui.text(isCopied ? "Copied" : ageOf(item.updatedAt, at), { style: "dim", color: isCopied ? "status.done" : undefined, width: 44, align: "end", maxLines: 1 }),
             iconButton(`done:${key}`, ui.icon("check.svg", { size: 12, color: "dim" }), "Done"),
           ],
-          { gap: ROW_GAP, padding: 4, align: "center" },
+          { gap: ROW_GAP, paddingX: ROW_PADDING_X, paddingY: ROW_PADDING_Y, align: "center" },
         ),
       ],
     );
@@ -350,18 +354,20 @@ export function createInbox(nikol, now = () => Date.now()) {
     ];
   }
 
+  const inset = (text) => ui.row([text], { paddingX: ROW_PADDING_X });
+
   function body() {
     if (!model.enabled) return ui.text("Off. Nothing is loaded until it is turned on.", { style: "dim" });
     const items = waiting();
     const at = now();
-    const errors = Object.entries(model.state.errors).map(([source, message]) => ui.text(`${labelOf(source)}: ${message}`, { color: "status.blocked", maxLines: 1 }));
+    const errors = Object.entries(model.state.errors).map(([source, message]) => inset(ui.text(`${labelOf(source)}: ${message}`, { color: "status.blocked", maxLines: 1 })));
     const list = items.length === 0
-      ? [ui.text(model.state.fetchedAt ? "Nothing waiting" : "Waiting for the first update…", { style: "dim" })]
+      ? [inset(ui.text(model.state.fetchedAt ? "Nothing waiting" : "Waiting for the first update…", { style: "dim" }))]
       : [ui.scroll(items.map((item) => rowView(item, at)), { gap: 4 })];
     return ui.column([...errors, ...list], { gap: 6 });
   }
 
-  const view = () => ui.panel({ header: headerParts(), body: body() });
+  const view = () => ui.panel({ header: headerParts(), body: body(), paddingX: PANEL_PADDING_X });
 
   const redraw = () => {
     showBadge();

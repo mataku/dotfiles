@@ -409,3 +409,18 @@ test("an item's row shows no tooltip", () => {
   const [button] = mod.render().first.body.first.at(-1).first;
   assert.equal(button.tooltip, undefined);
 });
+
+test("rows reach near the panel's edges while their text lines up with the inbox's name", () => {
+  const nikol = fakeNikol();
+  const mod = createInbox(nikol, () => 5000);
+  mod.start();
+  mod.event("click", { id: "switch" });
+  loadOnce(mod, [notification()]);
+  const panel = mod.render().first;
+  assert.equal(panel.paddingX, 4);
+  const [button] = panel.body.first.at(-1).first;
+  assert.deepEqual([button.children[0].paddingX, button.children[0].paddingY], [12, 4]);
+  loadOnce(mod, []);
+  const [empty] = mod.render().first.body.first;
+  assert.deepEqual([empty.type, empty.paddingX, empty.first[0].first], ["row", 12, "Nothing waiting"]);
+});
