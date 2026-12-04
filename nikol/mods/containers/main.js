@@ -228,20 +228,19 @@ export function createContainers(nikol) {
           column(130, container.ports),
         ];
     const control = busy
-      ? ui.row([ui.spinner({ size: 12 })], { padding: 6 })
-      : ui.button(`act:${container.id}`, [ui.row([ui.icon(container.active ? "stop" : "play", { size: 11, color: "dim" })], { padding: 6 })], { tooltip: action.label });
+      ? ui.row([ui.spinner({ size: 12 })], { padding: 4 })
+      : ui.button(`act:${container.id}`, [ui.row([ui.icon(container.active ? "stop" : "play", { size: 11, color: "dim" })], { padding: 4 })], { tooltip: action.label });
     return ui.button(
       `row:${container.id}`,
       [
         ui.row(
           [
-            ui.spacer(16),
             ui.dot(container.active ? "status.inProgress" : "status.pending", { size: 7 }),
             ui.text(container.name, { maxLines: 1, color: container.active ? "fg" : "dim" }),
             ...cells,
             control,
           ],
-          { height: ROW_HEIGHT, gap: 8, padding: 2 },
+          { height: ROW_HEIGHT, gap: 8, paddingX: 16 },
         ),
       ],
       { selected: container.id === model.cursor },
@@ -252,10 +251,10 @@ export function createContainers(nikol) {
     const running = group.containers.filter((container) => container.active).length;
     return ui.row(
       [
-        ui.text(group.title, { style: "dim", maxLines: 1 }),
+        ui.text(group.title, { style: "label", maxLines: 1 }),
         ui.text(running > 0 ? `${running} running · ${group.containers.length}` : String(group.containers.length), { style: "dim", grow: false }),
       ],
-      { height: GROUP_HEIGHT, gap: 6, padding: 2 },
+      { height: GROUP_HEIGHT, gap: 8, paddingX: 16 },
     );
   }
 
@@ -266,16 +265,17 @@ export function createContainers(nikol) {
       [
         ui.text("Containers", { style: "heading", maxLines: 1 }),
         ui.text(status, { style: "dim", grow: false }),
-        ui.button("reload", [ui.row([model.loading ? ui.spinner({ size: 14, color: "dim" }) : ui.icon("reload", { size: 14, color: "dim" })], { padding: 5 })], { tooltip: "Reload" }),
+        ui.button("reload", [ui.row([model.loading ? ui.spinner({ size: 14, color: "dim" }) : ui.icon("reload", { size: 14, color: "dim" })], { padding: 4 })], { tooltip: "Reload" }),
       ],
-      { height: 36, gap: 8, padding: 6 },
+      { height: 36, gap: 8, paddingX: 16, paddingRight: 12 },
     );
     const body = [];
-    if (model.failure !== null) body.push(ui.text(model.failure, { color: "status.blocked", maxLines: 1 }));
-    else if (list.length === 0) body.push(ui.text(model.loadedAt === null ? "Looking for containers…" : "No containers", { style: "dim" }));
+    const message = (text, options) => ui.row([ui.text(text, { maxLines: 1, ...options })], { paddingX: 16 });
+    if (model.failure !== null) body.push(message(model.failure, { color: "status.blocked" }));
+    else if (list.length === 0) body.push(message(model.loadedAt === null ? "Looking for containers…" : "No containers", { style: "dim" }));
     else body.push(ui.scroll(list.map((row) => (row.container ? rowView(row.container) : groupView(row.group))), { gap: 1, reveal: model.cursor === null ? undefined : `row:${model.cursor}` }));
-    const hints = ui.row(["↑↓  select", "⏎  start / stop", "r  refresh", "esc  close"].map((hint) => ui.text(hint, { style: "dim", grow: false })), { height: 28, gap: 16, padding: 6 });
-    return ui.column([header, ui.divider(), ui.column(body, { padding: 6 }), ui.divider(), hints], { padding: 4 });
+    const hints = ui.row(["↑↓  select", "⏎  start / stop", "r  refresh", "esc  close"].map((hint) => ui.text(hint, { style: "dim", grow: false })), { height: 28, gap: 16, paddingX: 16 });
+    return ui.column([header, ui.divider(), ui.spacer(4), ...body, ui.spacer(4), ui.divider(), hints], { padding: 4 });
   }
 
   const redraw = () => {

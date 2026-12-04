@@ -14,7 +14,9 @@ Dotfiles, Homebrew packages, and macOS defaults for a personal Apple Silicon Mac
 - Before creating or changing a mod under `herdr-app/mods/`, read `herdr-app/mods/DESIGN.md` and write the parts it lists exactly as shown. To change a part, change `DESIGN.md` and every mod that uses it in the same commit.
 - After editing a mod, run `touch -h ~/.config/herdr-app/mods/<name>/main.js`: Herdr watches the link, not the file it points to, so the edit is not loaded without it.
 - Verify a mod with `node --test herdr-app/mods/*/*.test.js` and `herdr-app check ~/.config/herdr-app/mods/<name>`. A new mod needs its links in `mise.toml`; CI finds it by its `mod.json`, so the workflow needs no change.
+- Before creating or changing a mod under `nikol/mods/`, read `nikol/mods/DESIGN.md` and write the parts it lists exactly as shown. To change a part, change `DESIGN.md` and every mod that uses it in the same commit.
 - A mod under `nikol/mods/` is linked into `~/.config/nikol/mods/` as a whole folder, one `mise.toml` line per mod; nikol follows edits inside the linked folder. Verify it with `node --test nikol/mods/*/*.test.js`.
+- A nikol mod that runs programs through `exec` shows what it has as soon as it can. Before calling it done, run each of its programs on this machine's real data and time them (a node script that runs what the mod would `exec`, as `session-history` was measured), and look for the step the list waits on. Do not start a program per item: `session-history` ran `git rev-parse` for each of 39 folders, 143 ms in a row that held the list back, where one `sh` walking up to `.git` took 5 ms with the same answers. nikol runs four programs of a mod at once, so a mod that also searches while it loads keeps one free.
 - Not managed here on purpose: `~/.claude/settings.json`, GUI applications, tmux (herdr replaced it).
 
 ## Communication Rules
