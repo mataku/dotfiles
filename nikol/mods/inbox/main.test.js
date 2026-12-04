@@ -376,3 +376,14 @@ test("the switch sits at the right end of the title row and shows whether it is 
   assert.deepEqual(header.at(-1), { type: "switch", id: "switch", on: true });
   assert.deepEqual(header.slice(0, 2), [{ type: "text", first: "1", style: "dim", grow: false }, { type: "fill" }]);
 });
+
+test("an item's row centres its time and Done button against a title of one or two lines", () => {
+  const nikol = fakeNikol();
+  const mod = createInbox(nikol, () => 5000);
+  mod.start();
+  mod.event("click", { id: "switch" });
+  loadOnce(mod, [notification()]);
+  const [button] = mod.render().first.body.first.at(-1).first;
+  assert.equal(button.id, "row:github:100");
+  assert.equal(button.children[0].align, "center");
+});

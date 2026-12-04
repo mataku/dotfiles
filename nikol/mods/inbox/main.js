@@ -330,7 +330,7 @@ export function createInbox(nikol, now = () => Date.now()) {
             ui.text(isCopied ? "Copied" : ageOf(item.updatedAt, at), { style: "dim", color: isCopied ? "status.done" : undefined, width: 44, align: "end", maxLines: 1 }),
             iconButton(`done:${key}`, ui.icon("check.svg", { size: 12, color: "dim" }), "Done"),
           ],
-          { gap: ROW_GAP, padding: 4 },
+          { gap: ROW_GAP, padding: 4, align: "center" },
         ),
       ],
       { tooltip: item.url ? "Copy the link" : undefined },
