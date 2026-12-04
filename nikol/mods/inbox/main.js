@@ -168,8 +168,9 @@ export function isOnline(ended) {
 }
 
 const POLL_MS = 5 * 60 * 1000;
-const COPIED_MS = 1500;
 const ROW_GAP = 8;
+// Fits the widest age, such as "45m" or "23h", so that the titles of all rows end at the same place.
+const AGE_WIDTH = 28;
 // Why rows inset their own text: the panel's body leaves only PANEL_PADDING_X so that a row's highlight reaches near the edges, as nikol's sidebar rows do.
 const PANEL_PADDING_X = 4;
 const ROW_PADDING_X = 12;
@@ -200,7 +201,6 @@ export function createInbox(nikol, now = () => Date.now()) {
     loading: false,
     reloadAgain: false,
     results: [],
-    copied: null,
     poll: 0,
   };
   let tree = null;
@@ -298,8 +298,8 @@ export function createInbox(nikol, now = () => Date.now()) {
     const item = model.state.items.find((candidate) => keyOf(candidate) === key);
     if (!item?.url) return;
     nikol.clipboard.write(item.url);
-    model.copied = key;
-    nikol.timer.after(COPIED_MS, `copied:${key}`);
+    // Why optional: a nikol from before notice.show still copies, only without saying so.
+    nikol.notice?.show("Copied the link");
   }
 
   function onClick(id) {
@@ -311,14 +311,12 @@ export function createInbox(nikol, now = () => Date.now()) {
 
   function onTimer(id) {
     if (id === `poll:${model.poll}`) reload();
-    else if (id === `copied:${model.copied}`) model.copied = null;
   }
 
   const iconButton = (id, icon, tooltip) => ui.button(id, [ui.row([icon], { padding: 5 })], { tooltip });
 
   function rowView(item, at) {
     const key = keyOf(item);
-    const isCopied = model.copied === key;
     return ui.button(
       `row:${key}`,
       [
@@ -331,7 +329,7 @@ export function createInbox(nikol, now = () => Date.now()) {
               ],
               { gap: 2 },
             ),
-            ui.text(isCopied ? "Copied" : ageOf(item.updatedAt, at), { style: "dim", color: isCopied ? "status.done" : undefined, width: 44, align: "end", maxLines: 1 }),
+            ui.text(ageOf(item.updatedAt, at), { style: "dim", width: AGE_WIDTH, align: "end", maxLines: 1 }),
             iconButton(`done:${key}`, ui.icon("check.svg", { size: 12, color: "dim" }), "Done"),
           ],
           { gap: ROW_GAP, paddingX: ROW_PADDING_X, paddingY: ROW_PADDING_Y, align: "center" },

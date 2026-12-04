@@ -257,6 +257,7 @@ function fakeNikol(files = {}) {
   const badges = [];
   const dockCounts = [];
   const copied = [];
+  const notices = [];
   const ui = Object.fromEntries(["column", "row", "text", "scroll", "icon", "spinner", "divider", "panel"].map((type) => [type, node(type)]));
   ui.button = (id, children, options) => ({ type: "button", id, children, ...options });
   ui.switch = (id, on) => ({ type: "switch", id, on });
@@ -267,6 +268,7 @@ function fakeNikol(files = {}) {
     badges,
     dockCounts,
     copied,
+    notices,
     files,
     ui,
     exec: (id, program, args, options) => runs.push({ id, program, args, options }),
@@ -274,6 +276,7 @@ function fakeNikol(files = {}) {
     button: { badge: (on) => badges.push(on) },
     dock: { badge: (count) => dockCounts.push(count) },
     clipboard: { write: (text) => copied.push(text) },
+    notice: { show: (text) => notices.push(text) },
     data: {
       read: (path) => files[path] ?? null,
       write: (path, text) => {
@@ -330,16 +333,20 @@ test("marking an item done hides it, keeps the mark and clears the dot", () => {
   assert.equal(pending(again.model.state.items, again.model.done).length, 0);
 });
 
-test("a click on a row copies its link and says so for a moment", () => {
+test("a click on a row copies its link and says so in a notice, leaving the row's time as it is", () => {
   const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
-  const mod = createInbox(nikol);
+  const mod = createInbox(nikol, () => 5000);
   mod.start();
   loadOnce(mod, [notification()]);
+  const timers = nikol.timers.length;
   mod.event("click", { id: "row:github:100" });
   assert.deepEqual(nikol.copied, ["https://github.com/acme/app/pull/12"]);
-  assert.equal(mod.model.copied, "github:100");
-  mod.event("timer", { id: "copied:github:100" });
-  assert.equal(mod.model.copied, null);
+  assert.deepEqual(nikol.notices, ["Copied the link"]);
+  assert.equal(nikol.timers.length, timers);
+  const [button] = mod.render().first.body.first.at(-1).first;
+  const time = button.children[0].first[1];
+  assert.equal(time.width, 28);
+  assert.notEqual(time.first, "Copied");
 });
 
 test("a reload asked for while loading runs once the load ends", () => {
