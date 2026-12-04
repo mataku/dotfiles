@@ -399,3 +399,13 @@ test("an item's title is as small as its labels but in the text color, with room
   const title = list.first[0].children[0].first[0].first[1];
   assert.deepEqual([title.style, title.color], ["dim", "fg"]);
 });
+
+test("an item's row shows no tooltip", () => {
+  const nikol = fakeNikol();
+  const mod = createInbox(nikol, () => 5000);
+  mod.start();
+  mod.event("click", { id: "switch" });
+  loadOnce(mod, [notification()]);
+  const [button] = mod.render().first.body.first.at(-1).first;
+  assert.equal(button.tooltip, undefined);
+});

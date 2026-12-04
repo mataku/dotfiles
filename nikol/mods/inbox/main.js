@@ -333,7 +333,6 @@ export function createInbox(nikol, now = () => Date.now()) {
           { gap: ROW_GAP, padding: 4, align: "center" },
         ),
       ],
-      { tooltip: item.url ? "Copy the link" : undefined },
     );
   }
 
