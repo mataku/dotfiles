@@ -1,5 +1,9 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "attribution": {
+    "commit": "Co-Authored-By: Claude Code <noreply@anthropic.com>",
+    "sessionUrl": false
+  },
   "permissions": {
     "allow": [
       "Bash(mise bootstrap dotfiles status:*)",
@@ -8,8 +12,7 @@
       "Bash(brew bundle check:*)"
     ]
   },
-  "attribution": {
-    "commit": "Co-Authored-By: Claude Code <noreply@anthropic.com>",
-    "sessionUrl": false
+  "enabledPlugins": {
+    "nikol@nikol": true
   }
 }
