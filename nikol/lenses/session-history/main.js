@@ -5,7 +5,7 @@ const LOAD_TIMEOUT_MS = 15_000;
 const SEARCH_TIMEOUT_MS = 15_000;
 const ROOTS_TIMEOUT_MS = 15_000;
 const SEARCH_DELAY_MS = 300;
-// Why three: nikol runs four programs of a mod at once, and one is kept for a search typed while the list loads.
+// Why three: nikol runs four programs of a lens at once, and one is kept for a search typed while the list loads.
 const MAX_LOADS = 3;
 const MIN_PHRASE = 2;
 const MAX_TITLE = 200;

@@ -14,7 +14,7 @@ const STOP_TIMEOUT_MS = 60_000;
 const LIST_TIMEOUT_MS = 20_000;
 const MAX_NAME_LENGTH = 80;
 
-// Shared with the herdr mod, which keeps the viewer and its node_modules; a copy inside this mod's folder would make nikol watch every file of node_modules.
+// Shared with the herdr mod, which keeps the viewer and its node_modules; a copy inside this lens's folder would make nikol watch every file of node_modules.
 export const VIEWER = "src/github.com/mataku/dotfiles/herdr-app/mods/simulators/viewer/viewer.js";
 export const STREAM_KEYS = new Map([["home", "h"], ["lock", "l"], ["rotate", "r"]]);
 

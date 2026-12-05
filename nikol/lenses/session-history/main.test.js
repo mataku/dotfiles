@@ -5,8 +5,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const mod = await import("./main.js");
-const { ROOTS_SCRIPT, createSessionHistory, failureOf, groupSessions, loadsOf, parseRoots, parseSessions, phraseOf, promptRecord, rankSessions, workspaceFor } = mod;
+const lens = await import("./main.js");
+const { ROOTS_SCRIPT, createSessionHistory, failureOf, groupSessions, loadsOf, parseRoots, parseSessions, phraseOf, promptRecord, rankSessions, workspaceFor } = lens;
 
 const HOME = "/Users/me";
 const ROOT = `${HOME}/.claude/projects`;
@@ -50,13 +50,13 @@ function fakeNikol() {
   };
 }
 
-function loaded(nikol, mod, roots) {
+function loaded(nikol, lens, roots) {
   for (const load of loadsOf(HOME)) {
     const id = `load:${load.id}`;
-    mod.event("exec", ended({ id, stdout: raw[load.id] }), undefined);
+    lens.event("exec", ended({ id, stdout: raw[load.id] }), undefined);
   }
   const asked = nikol.runs.find((run) => run.id === "roots").args.slice(3);
-  mod.event("exec", ended({ id: "roots", stdout: asked.map((folder) => roots[folder] ?? folder).join("\0") + "\0" }));
+  lens.event("exec", ended({ id: "roots", stdout: asked.map((folder) => roots[folder] ?? folder).join("\0") + "\0" }));
 }
 
 test("parseSessions takes the title, else the prompt, and the folder of each transcript", () => {
@@ -75,10 +75,10 @@ test("a prompt cut inside an escape still reads", () => {
 
 test("a load runs at most three programs at once, so a search still has one", () => {
   const nikol = fakeNikol();
-  const mod = createSessionHistory(nikol);
-  mod.start(state());
+  const lens = createSessionHistory(nikol);
+  lens.start(state());
   assert.equal(nikol.runs.length, 3);
-  mod.event("exec", ended({ id: "load:files", stdout: raw.files }));
+  lens.event("exec", ended({ id: "load:files", stdout: raw.files }));
   assert.equal(nikol.runs.length, 4);
 });
 
@@ -114,64 +114,64 @@ test("a session opens in the workspace showing the same repository, the shown on
 
 test("enter resumes the selected session where its repository is open and closes the popup", () => {
   const nikol = fakeNikol();
-  const mod = createSessionHistory(nikol);
-  mod.start(state());
-  loaded(nikol, mod, { [`${HOME}/src/api/web`]: `${HOME}/src/api` });
-  mod.event("key", { key: "enter" });
+  const lens = createSessionHistory(nikol);
+  lens.start(state());
+  loaded(nikol, lens, { [`${HOME}/src/api/web`]: `${HOME}/src/api` });
+  lens.event("key", { key: "enter" });
   assert.deepEqual(nikol.commands, [{ name: "agent.resume", args: { app: "claude-code", session: ID_A, directory: `${HOME}/src/nikol`, workspace: 1, title: "Fix the build" } }]);
   assert.equal(nikol.closed(), 1);
 });
 
 test("a session already running in a tab is selected instead of opened twice", () => {
   const nikol = fakeNikol();
-  const mod = createSessionHistory(nikol);
-  mod.start(state([{ id: 4, active: false, directory: `${HOME}/src/nikol`, session: ID_A }]));
-  loaded(nikol, mod, {});
-  mod.event("key", { key: "enter" });
+  const lens = createSessionHistory(nikol);
+  lens.start(state([{ id: 4, active: false, directory: `${HOME}/src/nikol`, session: ID_A }]));
+  loaded(nikol, lens, {});
+  lens.event("key", { key: "enter" });
   assert.deepEqual(nikol.commands, [{ name: "tab.select", args: { id: 4 } }]);
 });
 
 test("a session whose folder is gone says so instead of opening", () => {
   const nikol = fakeNikol();
-  const mod = createSessionHistory(nikol);
-  mod.start(state());
-  loaded(nikol, mod, { [`${HOME}/src/nikol`]: "" });
-  mod.event("key", { key: "enter" });
+  const lens = createSessionHistory(nikol);
+  lens.start(state());
+  loaded(nikol, lens, { [`${HOME}/src/nikol`]: "" });
+  lens.event("key", { key: "enter" });
   assert.deepEqual(nikol.commands, []);
-  assert.equal(mod.model.errors.get(PATH_A), "Its folder is gone");
+  assert.equal(lens.model.errors.get(PATH_A), "Its folder is gone");
 });
 
 test("typing filters at once and searches the transcripts once typing stops", () => {
   const nikol = fakeNikol();
-  const mod = createSessionHistory(nikol);
-  mod.start(state());
-  loaded(nikol, mod, {});
-  mod.event("change", { id: "query", text: "ロ" });
-  mod.event("change", { id: "query", text: "ログ" });
+  const lens = createSessionHistory(nikol);
+  lens.start(state());
+  loaded(nikol, lens, {});
+  lens.event("change", { id: "query", text: "ロ" });
+  lens.event("change", { id: "query", text: "ログ" });
   assert.deepEqual(nikol.timers.map((t) => t.id), ["search:2"]);
-  mod.event("timer", { id: "search:2" });
+  lens.event("timer", { id: "search:2" });
   const search = nikol.runs.at(-1);
   assert.equal(search.id, "search:2");
   assert.ok(search.args.includes("ログ"));
-  mod.event("exec", ended({ id: "search:2", stdout: `${PATH_B}\n` }));
-  assert.deepEqual([...mod.model.found], [PATH_B]);
-  mod.event("key", { key: "o", ctrl: true });
-  assert.equal(mod.model.cursor, PATH_B);
+  lens.event("exec", ended({ id: "search:2", stdout: `${PATH_B}\n` }));
+  assert.deepEqual([...lens.model.found], [PATH_B]);
+  lens.event("key", { key: "o", ctrl: true });
+  assert.equal(lens.model.cursor, PATH_B);
 });
 
 test("a search for older text is dropped", () => {
   const nikol = fakeNikol();
-  const mod = createSessionHistory(nikol);
-  mod.start(state());
-  loaded(nikol, mod, {});
-  mod.event("change", { id: "query", text: "abc" });
-  mod.event("change", { id: "query", text: "abcd" });
-  mod.event("timer", { id: "search:1" });
+  const lens = createSessionHistory(nikol);
+  lens.start(state());
+  loaded(nikol, lens, {});
+  lens.event("change", { id: "query", text: "abc" });
+  lens.event("change", { id: "query", text: "abcd" });
+  lens.event("timer", { id: "search:1" });
   assert.equal(nikol.runs.some((run) => run.id === "search:1"), false);
 });
 
 test("ageOf shows the largest whole unit", () => {
-  const { ageOf } = mod;
+  const { ageOf } = lens;
   assert.equal(ageOf(0, 30_000), "now");
   assert.equal(ageOf(0, 5 * 60_000), "5m");
   assert.equal(ageOf(0, 2 * 3_600_000), "2h");

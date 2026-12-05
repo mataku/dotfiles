@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 const registered = [];
-globalThis.nikol = { register: (mod) => registered.push(mod), ui: {} };
+globalThis.nikol = { register: (lens) => registered.push(lens), ui: {} };
 const { leavesOf, parsePlan, planOf, rowsOf, sessionsToShow } = await import("./main.js");
 
 const plan = {

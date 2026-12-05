@@ -1,36 +1,36 @@
 # nikol
 
-Mods for nikol. `mise bootstrap` links each mod folder listed in the repository's `mise.toml` into `~/.config/nikol/mods/`. nikol follows edits made inside a linked folder, so no step is needed after editing a mod.
+Lenses for nikol. `mise bootstrap` links each lens folder listed in the repository's `mise.toml` into `~/.config/nikol/lenses/`. nikol follows edits made inside a linked folder, so no step is needed after editing a lens.
 
-## Mods
+## Lenses
 
 ### timeline
 
-The task plan of the coding agent in the shown tab, with its progress, in the panel on the right. The plan comes from the `task-timeline` Claude Code mod (`claude/mods/task-timeline`), which writes `~/.local/state/agent-timeline/<session id>.json` when it runs in nikol; this mod reads the file named after the session nikol reports for the shown tab.
+The task plan of the coding agent in the shown tab, with its progress, in the panel on the right. The plan comes from the `task-timeline` Claude Code mod (`claude/mods/task-timeline`), which writes `~/.local/state/agent-timeline/<session id>.json` when it runs in nikol; this lens reads the file named after the session nikol reports for the shown tab.
 
 - When the shown tab has no plan, it shows the first plan among the other tabs of the shown workspace, so that moving from the agent's tab to a shell tab does not close the panel and resize the terminal.
 - It reads files only when the folder or the sessions to show change, not on every change of nikol's state, and returns the same tree while the file is unchanged, which lets nikol skip it.
 - Only the first child of a task branches off its parent's line; the others hang from the child before them.
 
-Test it with `node --test nikol/mods/timeline/main.test.js`.
+Test it with `node --test nikol/lenses/timeline/main.test.js`.
 
 ### containers
 
 A popup of the Docker containers, grouped by compose project, with their state, CPU, memory and ports; ↑↓ select, Enter starts or stops the selected one, `r` reads them again. It is the herdr.app mod `herdr-app/mods/containers` moved to nikol's API: `docker` runs through `exec`, and the polling loop became `exec` events and a 30-second `timer.after`.
 
 - nikol opens it with the key set for "Open Containers" in Settings, Keyboard Shortcuts (⌘⇧C in herdr.app), which is stored in `~/.config/nikol/settings.json`.
-- It reads the containers while the popup is open and stops when it closes, since nikol drops a popup mod on close.
+- It reads the containers while the popup is open and stops when it closes, since nikol drops a popup lens on close.
 
-Test it with `node --test nikol/mods/containers/main.test.js`.
+Test it with `node --test nikol/lenses/containers/main.test.js`.
 
 ### inbox
 
 Unread GitHub notifications beside the terminal, opened from the Inbox button in the tab bar. It is the herdr.app mod `herdr-app/mods/inbox` moved to nikol's side slot, with its SVG icons copied as they are.
 
 - It is off until turned on; while on, it runs in the background (`"side": { "background": true }`), loads `gh api notifications` every 5 minutes after `scutil --nwi` says the network is up, and puts a dot on its button while anything waits.
-- A click on a row copies the notification's link; Done hides it until it is updated. The on/off switch, the last load and the done marks are kept with nikol's `data` API in `~/Library/Application Support/nikol/mod-data/inbox/`.
+- A click on a row copies the notification's link; Done hides it until it is updated. The on/off switch, the last load and the done marks are kept with nikol's `data` API in `~/Library/Application Support/nikol/lens-data/inbox/`.
 
-Test it with `node --test nikol/mods/inbox/main.test.js`.
+Test it with `node --test nikol/lenses/inbox/main.test.js`.
 
 ### simulators
 
@@ -40,15 +40,15 @@ iOS simulators and Android emulators beside the terminal, opened from the Simula
 - Going back to the list or closing the panel stops the viewer and shuts the device down. A boot waits 120 seconds at most, nikol's limit for a program.
 - It stops the adb server after each Android CLI run, unless an Android screen is shown, since the server outlives nikol and keeps it in the Dock as running in the background.
 
-Test it with `node --test nikol/mods/simulators/main.test.js`.
+Test it with `node --test nikol/lenses/simulators/main.test.js`.
 
 ### session-history
 
 A popup of past Claude Code sessions across every folder, newest first, with those of the repository on screen at the top; typing filters them by title, folder and last prompt, and after two characters of Japanese or three of other text also searches the transcripts' text. ↑↓ select, Enter or a click resumes the selected session in a new tab, ⌃O shows or hides the sessions of other folders. It is the herdr.app mod `herdr-app/mods/session-history` moved to nikol's API.
 
 - The session opens in the workspace showing the same git repository, the shown one first, or in a new workspace; nikol types `claude --resume <id>` itself through `run("agent.resume")`. A session already open in a tab is selected instead, and one whose folder is gone says so.
-- Transcripts are read with `find`, `stat` and `rg` through `exec`, at most three at once, since nikol runs four programs of a mod at once and one is kept for a search. The last prompt is cut at 500 characters, so that the scans stay under the 1 MB that `exec` returns.
-- The folders' repositories are found when the popup opens, since nikol lets a mod resume only while it handles a click or a key, not after a program it ran ends. One `sh` walks up from every folder to the nearest `.git`; running `git rev-parse` per folder took 143 ms for 39 folders and held the list back.
+- Transcripts are read with `find`, `stat` and `rg` through `exec`, at most three at once, since nikol runs four programs of a lens at once and one is kept for a search. The last prompt is cut at 500 characters, so that the scans stay under the 1 MB that `exec` returns.
+- The folders' repositories are found when the popup opens, since nikol lets a lens resume only while it handles a click or a key, not after a program it ran ends. One `sh` walks up from every folder to the nearest `.git`; running `git rev-parse` per folder took 143 ms for 39 folders and held the list back.
 - nikol opens it with the key set for "Open Session history" in Settings, Keyboard Shortcuts.
 
-Test it with `node --test nikol/mods/session-history/main.test.js`.
+Test it with `node --test nikol/lenses/session-history/main.test.js`.

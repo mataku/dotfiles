@@ -1,6 +1,6 @@
-# Mod design
+# Lens design
 
-Shared parts for the popup mods in this folder (`containers`, `session-history`). The side mods (`inbox`, `simulators`) follow nikol's panel instead, whose body lines up with the mod's name in the title row, 16dp from the edge, and are not written to these parts. nikol loads a module only from inside the mod's own folder, so the mods cannot import a common file. This document is the common file: write each part below exactly as shown, and change a part here and in every mod that uses it in the same commit.
+Shared parts for the popup lenses in this folder (`containers`, `session-history`). The side lenses (`inbox`, `simulators`) follow nikol's panel instead, whose body lines up with the lens's name in the title row, 16dp from the edge, and are not written to these parts. nikol loads a module only from inside the lens's own folder, so the lenses cannot import a common file. This document is the common file: write each part below exactly as shown, and change a part here and in every lens that uses it in the same commit.
 
 ## Rules
 

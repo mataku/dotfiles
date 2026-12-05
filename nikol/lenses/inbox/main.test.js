@@ -287,22 +287,22 @@ function fakeNikol(files = {}) {
   };
 }
 
-const loadOnce = (mod, list) => {
-  mod.event("exec", ended({ id: "network", stdout: NETWORK_UP }));
-  mod.event("exec", ended({ id: "load:github", stdout: JSON.stringify(list) }));
+const loadOnce = (lens, list) => {
+  lens.event("exec", ended({ id: "network", stdout: NETWORK_UP }));
+  lens.event("exec", ended({ id: "load:github", stdout: JSON.stringify(list) }));
 };
 
 test("is off until it is turned on, then loads and polls", () => {
   const nikol = fakeNikol();
-  const mod = createInbox(nikol, () => 5000);
-  mod.start();
+  const lens = createInbox(nikol, () => 5000);
+  lens.start();
   assert.deepEqual(nikol.runs, []);
-  mod.event("click", { id: "switch" });
+  lens.event("click", { id: "switch" });
   assert.equal(nikol.files["settings.json"], '{"enabled":true}');
   assert.deepEqual(nikol.runs.map((r) => r.program), ["/usr/sbin/scutil"]);
-  loadOnce(mod, [notification()]);
+  loadOnce(lens, [notification()]);
   assert.deepEqual(nikol.runs.map((r) => [r.program, ...r.args]).at(-1), ["gh", "api", "notifications?per_page=50"]);
-  assert.deepEqual(mod.model.state.items.map((i) => i.id), ["100"]);
+  assert.deepEqual(lens.model.state.items.map((i) => i.id), ["100"]);
   assert.equal(JSON.parse(nikol.files["state.json"]).fetchedAt, 5000);
   assert.deepEqual(nikol.timers.at(-1), { millis: 300000, id: "poll:1" });
   assert.equal(nikol.badges.at(-1), true);
@@ -311,20 +311,20 @@ test("is off until it is turned on, then loads and polls", () => {
 
 test("loads nothing while the network is down", () => {
   const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
-  const mod = createInbox(nikol);
-  mod.start();
-  mod.event("exec", ended({ id: "network", stdout: NETWORK_DOWN }));
+  const lens = createInbox(nikol);
+  lens.start();
+  lens.event("exec", ended({ id: "network", stdout: NETWORK_DOWN }));
   assert.equal(nikol.runs.length, 1);
-  assert.equal(mod.model.offline, true);
-  assert.equal(mod.model.loading, false);
+  assert.equal(lens.model.offline, true);
+  assert.equal(lens.model.loading, false);
 });
 
 test("marking an item done hides it, keeps the mark and clears the dot", () => {
   const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
-  const mod = createInbox(nikol);
-  mod.start();
-  loadOnce(mod, [notification()]);
-  mod.event("click", { id: "done:github:100" });
+  const lens = createInbox(nikol);
+  lens.start();
+  loadOnce(lens, [notification()]);
+  lens.event("click", { id: "done:github:100" });
   assert.deepEqual(JSON.parse(nikol.files["done.json"]), { "github:100": Date.parse("2026-11-20T14:01:59Z") });
   assert.equal(nikol.badges.at(-1), false);
   assert.equal(nikol.dockCounts.at(-1), 0);
@@ -335,15 +335,15 @@ test("marking an item done hides it, keeps the mark and clears the dot", () => {
 
 test("a click on a row copies its link and says so in a notice, leaving the row's time as it is", () => {
   const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
-  const mod = createInbox(nikol, () => 5000);
-  mod.start();
-  loadOnce(mod, [notification()]);
+  const lens = createInbox(nikol, () => 5000);
+  lens.start();
+  loadOnce(lens, [notification()]);
   const timers = nikol.timers.length;
-  mod.event("click", { id: "row:github:100" });
+  lens.event("click", { id: "row:github:100" });
   assert.deepEqual(nikol.copied, ["https://github.com/acme/app/pull/12"]);
   assert.deepEqual(nikol.notices, ["Copied the link"]);
   assert.equal(nikol.timers.length, timers);
-  const [button] = mod.render().first.body.first.at(-1).first;
+  const [button] = lens.render().first.body.first.at(-1).first;
   const time = button.children[0].first[1];
   assert.equal(time.width, 28);
   assert.notEqual(time.first, "Copied");
@@ -351,57 +351,57 @@ test("a click on a row copies its link and says so in a notice, leaving the row'
 
 test("a reload asked for while loading runs once the load ends", () => {
   const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
-  const mod = createInbox(nikol);
-  mod.start();
-  mod.event("click", { id: "reload" });
+  const lens = createInbox(nikol);
+  lens.start();
+  lens.event("click", { id: "reload" });
   assert.equal(nikol.runs.length, 1);
-  loadOnce(mod, []);
+  loadOnce(lens, []);
   assert.equal(nikol.runs.at(-1).program, "/usr/sbin/scutil");
   assert.equal(nikol.runs.length, 3);
 });
 
 test("turning it off stops polling", () => {
   const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
-  const mod = createInbox(nikol);
-  mod.start();
-  loadOnce(mod, []);
+  const lens = createInbox(nikol);
+  lens.start();
+  loadOnce(lens, []);
   const poll = nikol.timers.at(-1).id;
-  mod.event("click", { id: "switch" });
+  lens.event("click", { id: "switch" });
   const count = nikol.runs.length;
-  mod.event("timer", { id: poll });
+  lens.event("timer", { id: poll });
   assert.equal(nikol.runs.length, count);
 });
 
 test("the switch sits at the right end of the title row and shows whether it is on", () => {
   const nikol = fakeNikol();
-  const mod = createInbox(nikol, () => 5000);
-  mod.start();
-  assert.deepEqual(mod.render().first.header, [{ type: "switch", id: "switch", on: false }]);
-  mod.event("click", { id: "switch" });
-  loadOnce(mod, [notification()]);
-  const header = mod.render().first.header;
+  const lens = createInbox(nikol, () => 5000);
+  lens.start();
+  assert.deepEqual(lens.render().first.header, [{ type: "switch", id: "switch", on: false }]);
+  lens.event("click", { id: "switch" });
+  loadOnce(lens, [notification()]);
+  const header = lens.render().first.header;
   assert.deepEqual(header.at(-1), { type: "switch", id: "switch", on: true });
   assert.deepEqual(header.slice(0, 2), [{ type: "text", first: "1", style: "dim", grow: false }, { type: "fill" }]);
 });
 
 test("an item's row centres its time and Done button against a title of one or two lines", () => {
   const nikol = fakeNikol();
-  const mod = createInbox(nikol, () => 5000);
-  mod.start();
-  mod.event("click", { id: "switch" });
-  loadOnce(mod, [notification()]);
-  const [button] = mod.render().first.body.first.at(-1).first;
+  const lens = createInbox(nikol, () => 5000);
+  lens.start();
+  lens.event("click", { id: "switch" });
+  loadOnce(lens, [notification()]);
+  const [button] = lens.render().first.body.first.at(-1).first;
   assert.equal(button.id, "row:github:100");
   assert.equal(button.children[0].align, "center");
 });
 
 test("an item's title is as small as its labels but in the text color, with room between items", () => {
   const nikol = fakeNikol();
-  const mod = createInbox(nikol, () => 5000);
-  mod.start();
-  mod.event("click", { id: "switch" });
-  loadOnce(mod, [notification()]);
-  const list = mod.render().first.body.first.at(-1);
+  const lens = createInbox(nikol, () => 5000);
+  lens.start();
+  lens.event("click", { id: "switch" });
+  loadOnce(lens, [notification()]);
+  const list = lens.render().first.body.first.at(-1);
   assert.equal(list.gap, 8);
   const title = list.first[0].children[0].first[0].first[1];
   assert.deepEqual([title.style, title.color], ["dim", "fg"]);
@@ -409,25 +409,25 @@ test("an item's title is as small as its labels but in the text color, with room
 
 test("an item's row shows no tooltip", () => {
   const nikol = fakeNikol();
-  const mod = createInbox(nikol, () => 5000);
-  mod.start();
-  mod.event("click", { id: "switch" });
-  loadOnce(mod, [notification()]);
-  const [button] = mod.render().first.body.first.at(-1).first;
+  const lens = createInbox(nikol, () => 5000);
+  lens.start();
+  lens.event("click", { id: "switch" });
+  loadOnce(lens, [notification()]);
+  const [button] = lens.render().first.body.first.at(-1).first;
   assert.equal(button.tooltip, undefined);
 });
 
 test("rows reach near the panel's edges while their text lines up with the inbox's name", () => {
   const nikol = fakeNikol();
-  const mod = createInbox(nikol, () => 5000);
-  mod.start();
-  mod.event("click", { id: "switch" });
-  loadOnce(mod, [notification()]);
-  const panel = mod.render().first;
+  const lens = createInbox(nikol, () => 5000);
+  lens.start();
+  lens.event("click", { id: "switch" });
+  loadOnce(lens, [notification()]);
+  const panel = lens.render().first;
   assert.equal(panel.paddingX, 8);
   const [button] = panel.body.first.at(-1).first;
   assert.deepEqual([button.children[0].paddingX, button.children[0].paddingY], [8, 4]);
-  loadOnce(mod, []);
-  const [empty] = mod.render().first.body.first;
+  loadOnce(lens, []);
+  const [empty] = lens.render().first.body.first;
   assert.deepEqual([empty.type, empty.paddingX, empty.first[0].first], ["row", 8, "Nothing waiting"]);
 });
