@@ -1,1 +1,1 @@
-{ "name": "Session history", "slot": "popup", "popup": { "width": 760, "maxHeight": 0.7 } }
+{ "name": "Session history", "slot": "popup", "popup": { "width": 760, "maxHeight": 0.7 }, "permissions": { "exec": ["rg", "/usr/bin/find", "sh"] } }
