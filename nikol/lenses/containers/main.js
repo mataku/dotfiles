@@ -1,5 +1,3 @@
-const DOCKER = "docker";
-const JSON_LINES = ["--format", "{{json .}}"];
 const POLL_MS = 30_000;
 const READ_TIMEOUT_MS = 15_000;
 const ACTION_TIMEOUT_MS = 60_000;
@@ -106,7 +104,7 @@ export function summaryOf(containers) {
 }
 
 export const actionOf = (container) =>
-  container.active ? { label: "Stop", busy: "Stopping", args: ["stop", container.id] } : { label: "Start", busy: "Starting", args: ["start", container.id] };
+  container.active ? { label: "Stop", busy: "Stopping", command: "stop" } : { label: "Start", busy: "Starting", command: "start" };
 
 export function failureOf(result) {
   if (result.error === "not-found") return "docker was not found in PATH";
@@ -144,7 +142,7 @@ export function createContainers(nikol) {
   function read() {
     model.reloadWanted = false;
     model.loading = true;
-    nikol.exec("ps", DOCKER, ["ps", "-a", ...JSON_LINES], { timeout: READ_TIMEOUT_MS });
+    nikol.exec("ps", "ps", undefined, { timeout: READ_TIMEOUT_MS });
   }
 
   function finishRead() {
@@ -175,7 +173,7 @@ export function createContainers(nikol) {
     for (const id of model.errors.keys()) if (!containers.some((container) => container.id === id)) model.errors.delete(id);
     if (!containers.some((container) => container.id === model.cursor)) model.cursor = ids()[0] ?? null;
     if (!containers.some((container) => container.active)) return finishRead();
-    nikol.exec("stats", DOCKER, ["stats", "--no-stream", ...JSON_LINES], { timeout: READ_TIMEOUT_MS });
+    nikol.exec("stats", "stats", undefined, { timeout: READ_TIMEOUT_MS });
   }
 
   function measured(result) {
@@ -189,7 +187,7 @@ export function createContainers(nikol) {
     const action = actionOf(container);
     model.busy.set(id, action.busy);
     model.errors.delete(id);
-    nikol.exec(`act:${id}`, DOCKER, action.args, { timeout: ACTION_TIMEOUT_MS });
+    nikol.exec(`act:${id}`, action.command, { id }, { timeout: ACTION_TIMEOUT_MS });
   }
 
   function acted(id, result) {

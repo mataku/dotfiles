@@ -1,4 +1,3 @@
-const ANDROID_CLI = "/opt/homebrew/bin/android";
 const UDID = /^[0-9A-F]{8}-(?:[0-9A-F]{4}-){3}[0-9A-F]{12}$/;
 const SERIAL = /^emulator-\d{4,5}$/;
 const AVD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -14,8 +13,6 @@ const STOP_TIMEOUT_MS = 60_000;
 const LIST_TIMEOUT_MS = 20_000;
 const MAX_NAME_LENGTH = 80;
 
-// Shared with the herdr mod, which keeps the viewer and its node_modules; a copy inside this lens's folder would make nikol watch every file of node_modules.
-export const VIEWER = "src/github.com/mataku/dotfiles/herdr-app/mods/simulators/viewer/viewer.js";
 export const STREAM_KEYS = new Map([["home", "h"], ["lock", "l"], ["rotate", "r"]]);
 
 const matches = (pattern, value) => typeof value === "string" && pattern.test(value);
@@ -109,30 +106,28 @@ const targetOf = (device) => {
 
 export function bootCommand(device) {
   switch (targetOf(device)) {
-    case "ios": return { command: "xcrun", args: ["simctl", "bootstatus", device.id, "-b"], timeout: BOOT_TIMEOUT_MS };
-    case "android": return { command: ANDROID_CLI, args: ["emulator", "start", "--headless", device.id], timeout: BOOT_TIMEOUT_MS };
+    case "ios": return { command: "boot-ios", params: { udid: device.id }, timeout: BOOT_TIMEOUT_MS };
+    case "android": return { command: "boot-android", params: { avd: device.id }, timeout: BOOT_TIMEOUT_MS };
     default: return null;
   }
 }
 
 export function stopCommand(device) {
   switch (targetOf(device)) {
-    case "ios": return { command: "xcrun", args: ["simctl", "shutdown", device.id], timeout: STOP_TIMEOUT_MS };
-    case "android": return { command: ANDROID_CLI, args: ["emulator", "stop", device.id], timeout: STOP_TIMEOUT_MS };
+    case "ios": return { command: "stop-ios", params: { udid: device.id }, timeout: STOP_TIMEOUT_MS };
+    case "android": return { command: "stop-android", params: { avd: device.id }, timeout: STOP_TIMEOUT_MS };
     default: return null;
   }
 }
 
-export const VIEWER_LOG = "Library/Logs/nikol/simulators-viewer.log";
-
-// Why through sh: the viewer's path and its log are under the home folder, which only the shell knows, and the values stay arguments, never shell text.
-// Why a log file: nikol keeps a program's output only until it ends, and the viewer runs for as long as the screen shows.
+// The viewer commands in manifest.json run it through sh, since its path and its log are under the home folder, which only the shell knows; the values stay arguments, never shell text.
+// It writes to a log file, since nikol keeps a program's output only until it ends, and the viewer runs for as long as the screen shows.
+// Its path is the herdr mod's, which keeps the viewer and its node_modules; a copy inside this lens's folder would make nikol watch every file of node_modules.
 export function viewerCommand(device, tty) {
   const kind = targetOf(device);
   const id = kind === "android" ? device.serial : device?.id;
   if (kind === null || !isTty(tty) || (kind === "android" && !isSerial(id))) return null;
-  const script = 'log="$HOME/$1"; mkdir -p "$(dirname "$log")"; shift; exec node "$HOME/$0" "$@" >>"$log" 2>&1';
-  return { command: "sh", args: ["-c", script, VIEWER, VIEWER_LOG, kind, id, tty] };
+  return { command: `viewer-${kind}`, params: { device: id, tty } };
 }
 
 export function readFolds(value) {
@@ -187,14 +182,14 @@ export function createSimulators(nikol) {
       return;
     }
     model.listing = 2;
-    nikol.exec("list:ios", "xcrun", ["simctl", "list", "devices", "-j"], { timeout: LIST_TIMEOUT_MS });
-    nikol.exec("list:android", ANDROID_CLI, ["emulator", "list", "--long"], { timeout: LIST_TIMEOUT_MS });
+    nikol.exec("list:ios", "list-ios", undefined, { timeout: LIST_TIMEOUT_MS });
+    nikol.exec("list:android", "list-android", undefined, { timeout: LIST_TIMEOUT_MS });
   }
 
   // Why stop the adb server: the Android CLI starts one that outlives nikol, and macOS then keeps nikol in the Dock as running in the background. The CLI starts it again when it needs it.
   function releaseAdb() {
     if (model.screen?.kind === "android") return;
-    nikol.exec(ADB_STOP, "adb", ["kill-server"], { timeout: STOP_TIMEOUT_MS });
+    nikol.exec(ADB_STOP, "adb-stop", undefined, { timeout: STOP_TIMEOUT_MS });
   }
 
   function listed(kind, result) {
@@ -222,7 +217,7 @@ export function createSimulators(nikol) {
     if (!command || model.busy.has(device.key)) return false;
     model.busy.set(device.key, label);
     model.errors.delete(device.key);
-    nikol.exec(`${id}:${device.key}`, command.command, command.args, { timeout: command.timeout });
+    nikol.exec(`${id}:${device.key}`, command.command, command.params, { timeout: command.timeout });
     return true;
   }
 
@@ -260,7 +255,7 @@ export function createSimulators(nikol) {
     const command = viewerCommand(screen, tty);
     if (!command) return;
     screen.started = true;
-    nikol.exec(VIEWER_ID, command.command, command.args, { timeout: 0, input: true });
+    nikol.exec(VIEWER_ID, command.command, command.params, { timeout: 0, input: true });
   }
 
   function viewerEnded(result) {

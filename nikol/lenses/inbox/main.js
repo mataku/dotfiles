@@ -130,13 +130,13 @@ export function parseNotifications(text) {
     .filter(Boolean);
 }
 
-// Why a source names a program rather than loading by itself: nikol's exec answers with an event, not a promise, so the inbox runs every load and gathers the answers.
+// Why a source names a command rather than loading by itself: nikol's exec answers with an event, not a promise, so the inbox runs every load and gathers the answers.
 export const SOURCES = [
   {
     id: GITHUB,
     label: "GitHub",
     program: "gh",
-    args: ["api", "notifications?per_page=50"],
+    command: "github",
     parse: parseNotifications,
   },
 ];
@@ -154,7 +154,6 @@ export function resultOf(source, ended) {
   }
 }
 
-const SCUTIL = "/usr/sbin/scutil";
 const NETWORK_TIMEOUT_MS = 5000;
 const REACH = /^\s*REACH : flags \S+ \((Not )?Reachable/gm;
 
@@ -239,7 +238,7 @@ export function createInbox(nikol, now = () => Date.now()) {
       return;
     }
     model.loading = true;
-    nikol.exec("network", SCUTIL, ["--nwi"], { timeout: NETWORK_TIMEOUT_MS });
+    nikol.exec("network", "network", undefined, { timeout: NETWORK_TIMEOUT_MS });
   }
 
   function checked(ended) {
@@ -249,7 +248,7 @@ export function createInbox(nikol, now = () => Date.now()) {
       return;
     }
     model.results = [];
-    SOURCES.forEach((source) => nikol.exec(`load:${source.id}`, source.program, source.args, { timeout: LOAD_TIMEOUT_MS }));
+    SOURCES.forEach((source) => nikol.exec(`load:${source.id}`, source.command, undefined, { timeout: LOAD_TIMEOUT_MS }));
   }
 
   function loaded(id, ended) {

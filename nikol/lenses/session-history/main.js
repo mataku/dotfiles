@@ -1,6 +1,4 @@
-const FIND = "/usr/bin/find";
-// Why stat is named by path: a GNU stat earlier in PATH does not know -f.
-const STAT = "/usr/bin/stat";
+// The commands in manifest.json name find and stat by path: a GNU stat earlier in PATH does not know -f.
 const LOAD_TIMEOUT_MS = 15_000;
 const SEARCH_TIMEOUT_MS = 15_000;
 const ROOTS_TIMEOUT_MS = 15_000;
@@ -22,15 +20,10 @@ const DAY = 24 * HOUR;
 // Every line's text starts 20dp from the popup's edge: 4 of the outer column and 16 of its own, so that a selected row's highlight reaches 4dp from the edge.
 const PADDING_X = 16;
 
-// Why --no-config and --no-ignore: the person's ripgreprc could change the output, and an ignore file must not hide a transcript.
-// Why --max-columns: one unexpectedly long record would fill the 1 MB that exec returns.
-const RG_ARGS = ["--no-config", "--no-ignore", "--color", "never", "--no-heading", "--with-filename", "--no-line-number", "--max-columns", "4000", "--max-depth", "2", "--glob", "*.jsonl"];
-const FOLDER = String.raw`"cwd":"(?:[^"\\]|\\.)*"`;
-const TITLE = '"type":"ai-title"';
-// Why the key and not "type":"last-prompt": the first record of that type holds no prompt in most transcripts.
-// Why the prompt is cut at 500 characters: with whole lines, a few thousand transcripts would pass the 1 MB that exec returns.
-const PROMPT = String.raw`"lastPrompt":"(?:[^"\\]|\\.){0,500}`;
-const NAME = '"type":"(custom-title|agent-name)"';
+// The rg commands in manifest.json pass --no-config and --no-ignore, since the person's ripgreprc could change the output and an ignore file must not hide a transcript,
+// and --max-columns, since one unexpectedly long record would fill the 1 MB that exec returns.
+// "prompts" matches the key and not "type":"last-prompt", since the first record of that type holds no prompt in most transcripts,
+// and cuts the prompt at 500 characters, since with whole lines a few thousand transcripts would pass the 1 MB that exec returns.
 
 // Why the shell walks up to the nearest .git rather than asking git rev-parse: a git per folder took 143ms for 39 folders and held the list back, the walk 5ms with the same roots.
 // Why -e and not -d: a worktree's .git is a file. A folder outside any repository is its own root, as git's failure was before.
@@ -102,17 +95,7 @@ export function titleOf({ custom, generated, prompt, name }) {
 
 export const transcriptsOf = (home) => `${home}/.claude/projects`;
 
-export function loadsOf(home) {
-  const root = transcriptsOf(home);
-  const scan = (...args) => ({ program: "rg", args: [...RG_ARGS, ...args, root] });
-  return [
-    { id: "files", program: FIND, args: [root, "-mindepth", "2", "-maxdepth", "2", "-type", "f", "-name", "*.jsonl", "-exec", STAT, "-f", "%m %z %N", "{}", "+"] },
-    { id: "folders", ...scan("--only-matching", "--max-count", "1", "--regexp", FOLDER) },
-    { id: "titles", ...scan("--max-count", "1", "--regexp", TITLE) },
-    { id: "prompts", ...scan("--only-matching", "--max-count", "1", "--regexp", PROMPT) },
-    { id: "names", ...scan("--regexp", NAME) },
-  ];
-}
+export const LOADS = ["files", "folders", "titles", "prompts", "names"];
 
 export function parseSessions(raw) {
   const folders = firstRecords(recordsOf(raw.folders, (text) => `{${text}}`));
@@ -130,10 +113,6 @@ export function parseSessions(raw) {
     })
     .filter((session) => isFolder(session.folder) && session.title !== "")
     .sort(byNewest);
-}
-
-export function searchArgs(home, phrase) {
-  return ["--no-config", "--no-ignore", "--files-with-matches", "--ignore-case", "--fixed-strings", "--max-depth", "2", "--glob", "*.jsonl", "--regexp", phrase, transcriptsOf(home)];
 }
 
 export function filterSessions(sessions, typed) {
@@ -263,15 +242,15 @@ export function createSessionHistory(nikol) {
   function startLoads() {
     while (model.loading.size < MAX_LOADS && model.queue.length > 0) {
       const load = model.queue.shift();
-      model.loading.add(load.id);
-      nikol.exec(`load:${load.id}`, load.program, load.args, { timeout: LOAD_TIMEOUT_MS });
+      model.loading.add(load);
+      nikol.exec(`load:${load}`, load, { root: transcriptsOf(nikol.home) }, { timeout: LOAD_TIMEOUT_MS });
     }
   }
 
   function load() {
     model.raw = {};
     model.failures = [];
-    model.queue = loadsOf(nikol.home);
+    model.queue = [...LOADS];
     startLoads();
   }
 
@@ -292,7 +271,7 @@ export function createSessionHistory(nikol) {
     const here = hereOf(model.state);
     const folders = [...new Set([...model.sessions.map((session) => session.folder), ...tabsOf(model.state).map((tab) => tab.directory).filter(isFolder), ...(here ? [here] : [])])];
     model.rootsAsked = folders;
-    nikol.exec("roots", "sh", ["-c", ROOTS_SCRIPT, "sh", ...folders], { timeout: ROOTS_TIMEOUT_MS });
+    nikol.exec("roots", "roots", ["-c", ROOTS_SCRIPT, "sh", ...folders], { timeout: ROOTS_TIMEOUT_MS });
   }
 
   function foundRoots(result) {
@@ -317,8 +296,10 @@ export function createSessionHistory(nikol) {
   function searched(id, result) {
     if (id !== `search:${model.searches}`) return;
     model.searching = false;
-    model.searchFailure = failureOf(result, "rg");
-    model.found = new Set(model.searchFailure === null ? linesOf(result.stdout) : []);
+    // Nikol refuses a phrase it would not pass to rg, such as one that starts with -, and the names alone are then searched.
+    const refused = result.error === "invalid-params";
+    model.searchFailure = refused ? null : failureOf(result, "rg");
+    model.found = refused ? null : new Set(model.searchFailure === null ? linesOf(result.stdout) : []);
     model.cursor = cursorOf(keysOf(rows()), model.cursor);
   }
 
@@ -443,7 +424,7 @@ export function createSessionHistory(nikol) {
       } else if (name === "timer") {
         if (payload.id === `search:${model.searches}`) {
           const phrase = phraseOf(model.query);
-          if (phrase !== null) nikol.exec(payload.id, "rg", searchArgs(nikol.home, phrase), { timeout: SEARCH_TIMEOUT_MS });
+          if (phrase !== null) nikol.exec(payload.id, "search", { phrase, root: transcriptsOf(nikol.home) }, { timeout: SEARCH_TIMEOUT_MS });
         }
       } else if (name === "change") {
         model.query = payload.text;

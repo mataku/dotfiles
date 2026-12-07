@@ -271,7 +271,7 @@ function fakeNikol(files = {}) {
     notices,
     files,
     ui,
-    exec: (id, program, args, options) => runs.push({ id, program, args, options }),
+    exec: (id, command, params, options) => runs.push({ id, command, params, options }),
     timer: { after: (millis, id) => timers.push({ millis, id }) },
     button: { badge: (on) => badges.push(on) },
     dock: { badge: (count) => dockCounts.push(count) },
@@ -299,9 +299,9 @@ test("is off until it is turned on, then loads and polls", () => {
   assert.deepEqual(nikol.runs, []);
   lens.event("click", { id: "switch" });
   assert.equal(nikol.files["settings.json"], '{"enabled":true}');
-  assert.deepEqual(nikol.runs.map((r) => r.program), ["/usr/sbin/scutil"]);
+  assert.deepEqual(nikol.runs.map((r) => r.command), ["network"]);
   loadOnce(lens, [notification()]);
-  assert.deepEqual(nikol.runs.map((r) => [r.program, ...r.args]).at(-1), ["gh", "api", "notifications?per_page=50"]);
+  assert.equal(nikol.runs.at(-1).command, "github");
   assert.deepEqual(lens.model.state.items.map((i) => i.id), ["100"]);
   assert.equal(JSON.parse(nikol.files["state.json"]).fetchedAt, 5000);
   assert.deepEqual(nikol.timers.at(-1), { millis: 300000, id: "poll:1" });
@@ -356,7 +356,7 @@ test("a reload asked for while loading runs once the load ends", () => {
   lens.event("click", { id: "reload" });
   assert.equal(nikol.runs.length, 1);
   loadOnce(lens, []);
-  assert.equal(nikol.runs.at(-1).program, "/usr/sbin/scutil");
+  assert.equal(nikol.runs.at(-1).command, "network");
   assert.equal(nikol.runs.length, 3);
 });
 

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const lens = await import("./main.js");
-const { ROOTS_SCRIPT, createSessionHistory, failureOf, groupSessions, loadsOf, parseRoots, parseSessions, phraseOf, promptRecord, rankSessions, workspaceFor } = lens;
+const { ROOTS_SCRIPT, createSessionHistory, failureOf, groupSessions, LOADS, parseRoots, parseSessions, phraseOf, promptRecord, rankSessions, workspaceFor } = lens;
 
 const HOME = "/Users/me";
 const ROOT = `${HOME}/.claude/projects`;
@@ -43,7 +43,7 @@ function fakeNikol() {
     closed: () => closed,
     home: HOME,
     ui,
-    exec: (id, program, args, options) => runs.push({ id, program, args, options }),
+    exec: (id, command, params, options) => runs.push({ id, command, params, options }),
     run: (name, args) => commands.push({ name, args }),
     timer: { after: (millis, id) => timers.push({ millis, id }) },
     popup: { close: () => closed++ },
@@ -51,11 +51,11 @@ function fakeNikol() {
 }
 
 function loaded(nikol, lens, roots) {
-  for (const load of loadsOf(HOME)) {
-    const id = `load:${load.id}`;
-    lens.event("exec", ended({ id, stdout: raw[load.id] }), undefined);
+  for (const load of LOADS) {
+    const id = `load:${load}`;
+    lens.event("exec", ended({ id, stdout: raw[load] }), undefined);
   }
-  const asked = nikol.runs.find((run) => run.id === "roots").args.slice(3);
+  const asked = nikol.runs.find((run) => run.id === "roots").params.slice(3);
   lens.event("exec", ended({ id: "roots", stdout: asked.map((folder) => roots[folder] ?? folder).join("\0") + "\0" }));
 }
 
@@ -152,7 +152,7 @@ test("typing filters at once and searches the transcripts once typing stops", ()
   lens.event("timer", { id: "search:2" });
   const search = nikol.runs.at(-1);
   assert.equal(search.id, "search:2");
-  assert.ok(search.args.includes("ログ"));
+  assert.deepEqual(search.params, { phrase: "ログ", root: `${HOME}/.claude/projects` });
   lens.event("exec", ended({ id: "search:2", stdout: `${PATH_B}\n` }));
   assert.deepEqual([...lens.model.found], [PATH_B]);
   lens.event("key", { key: "o", ctrl: true });
@@ -195,4 +195,17 @@ test("the roots script finds the nearest repository, a worktree's too, and marks
   const printed = execFileSync("sh", ["-c", ROOTS_SCRIPT, "sh", ...folders]).toString();
   const roots = parseRoots(printed, folders);
   assert.deepEqual(folders.map((folder) => roots.get(folder)), [join(base, "repo"), join(base, "worktree"), join(base, "plain"), "", join(base, "repo")]);
+});
+
+test("a phrase Nikol refuses to pass to rg leaves the names searched, with no failure shown", () => {
+  const nikol = fakeNikol();
+  const lens = createSessionHistory(nikol);
+  lens.start(state());
+  loaded(nikol, lens, {});
+  lens.event("change", { id: "query", text: "--build" });
+  lens.event("timer", { id: "search:1" });
+  lens.event("exec", { id: "search:1", code: null, stdout: "", stderr: "", truncated: false, error: "invalid-params" });
+  assert.equal(lens.model.found, null);
+  assert.equal(lens.model.searchFailure, null);
+  assert.equal(lens.model.searching, false);
 });

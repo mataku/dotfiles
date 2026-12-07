@@ -156,10 +156,10 @@ test("lists rows for drawing: every group, and the devices of the open ones", ()
 });
 
 test("builds boot and stop commands from validated ids only", () => {
-  assert.deepEqual(bootCommand(ios(UDID_A)), { command: "xcrun", args: ["simctl", "bootstatus", UDID_A, "-b"], timeout: 120_000 });
-  assert.deepEqual(stopCommand(ios(UDID_A)), { command: "xcrun", args: ["simctl", "shutdown", UDID_A], timeout: 60_000 });
-  assert.deepEqual(bootCommand(android("Small_Phone_36")), { command: "/opt/homebrew/bin/android", args: ["emulator", "start", "--headless", "Small_Phone_36"], timeout: 120_000 });
-  assert.deepEqual(stopCommand(android("Small_Phone_36")), { command: "/opt/homebrew/bin/android", args: ["emulator", "stop", "Small_Phone_36"], timeout: 60_000 });
+  assert.deepEqual(bootCommand(ios(UDID_A)), { command: "boot-ios", params: { udid: UDID_A }, timeout: 120_000 });
+  assert.deepEqual(stopCommand(ios(UDID_A)), { command: "stop-ios", params: { udid: UDID_A }, timeout: 60_000 });
+  assert.deepEqual(bootCommand(android("Small_Phone_36")), { command: "boot-android", params: { avd: "Small_Phone_36" }, timeout: 120_000 });
+  assert.deepEqual(stopCommand(android("Small_Phone_36")), { command: "stop-android", params: { avd: "Small_Phone_36" }, timeout: 60_000 });
   for (const device of [ios("x"), android("--headless"), android("a b"), { kind: "tv", id: UDID_A }, null]) {
     assert.equal(bootCommand(device), null);
     assert.equal(stopCommand(device), null);
@@ -175,11 +175,9 @@ test("makes any device name safe to show on one line", () => {
 });
 
 
-test("builds the viewer's command line through sh, or nothing when a value is off", () => {
-  const command = viewerCommand(ios(UDID_A, { name: "x\n--evil" }), "/dev/ttys014");
-  assert.equal(command.command, "sh");
-  assert.deepEqual(command.args.slice(2), [lens.VIEWER, lens.VIEWER_LOG, "ios", UDID_A, "/dev/ttys014"]);
-  assert.deepEqual(viewerCommand(android("A", { running: true, serial: "emulator-5554" }), "/dev/ttys014").args.slice(-3), ["android", "emulator-5554", "/dev/ttys014"]);
+test("names the viewer command of the device's kind, or nothing when a value is off", () => {
+  assert.deepEqual(viewerCommand(ios(UDID_A, { name: "x\n--evil" }), "/dev/ttys014"), { command: "viewer-ios", params: { device: UDID_A, tty: "/dev/ttys014" } });
+  assert.deepEqual(viewerCommand(android("A", { running: true, serial: "emulator-5554" }), "/dev/ttys014"), { command: "viewer-android", params: { device: "emulator-5554", tty: "/dev/ttys014" } });
   assert.equal(viewerCommand(android("A"), "/dev/ttys014"), null);
   assert.equal(viewerCommand(ios(UDID_A), "/dev/ttys014; true"), null);
   assert.equal(viewerCommand(ios(UDID_A), "/tmp/x"), null);
@@ -210,7 +208,7 @@ function fakeNikol(files = {}) {
   const ui = Object.fromEntries(["column", "row", "text", "dot", "scroll", "icon", "spinner", "divider", "spacer"].map((type) => [type, node(type)]));
   ui.button = (id, children, options) => ({ type: "button", id, children, ...options });
   ui.terminal = (id) => ({ type: "terminal", id });
-  const exec = (id, program, args, options) => runs.push({ id, program, args, options });
+  const exec = (id, command, params, options) => runs.push({ id, command, params, options });
   exec.stop = (id) => stopped.push(id);
   exec.write = (id, text) => written.push([id, text]);
   return {
@@ -258,7 +256,7 @@ test("shows a running device's screen in a terminal and hands its tty to the vie
   lens.event("terminal", { id: "screen", tty: "/dev/ttys021" });
   const viewer = nikol.runs.at(-1);
   assert.equal(viewer.id, "viewer");
-  assert.deepEqual(viewer.args.slice(-3), ["ios", UDID_A, "/dev/ttys021"]);
+  assert.deepEqual([viewer.command, viewer.params], ["viewer-ios", { device: UDID_A, tty: "/dev/ttys021" }]);
   assert.deepEqual(viewer.options, { timeout: 0, input: true });
   lens.event("click", { id: "home" });
   assert.deepEqual(nikol.written, [["viewer", "h"]]);
@@ -274,7 +272,7 @@ test("going back stops the viewer and shuts the device down", () => {
   lens.event("terminal", { id: "screen", tty: "/dev/ttys021" });
   lens.event("click", { id: "back" });
   assert.deepEqual(nikol.stopped, ["viewer"]);
-  assert.deepEqual(nikol.runs.at(-1).args, ["simctl", "shutdown", UDID_A]);
+  assert.deepEqual([nikol.runs.at(-1).command, nikol.runs.at(-1).params], ["stop-ios", { udid: UDID_A }]);
   assert.doesNotMatch(treeOf(lens), /"type":"terminal"/);
   lens.event("exec", ended({ id: "viewer", error: "stopped", code: null }));
   assert.equal(lens.model.notice, null);
@@ -289,7 +287,7 @@ test("closing the panel over a screen shuts the device down too", () => {
   lens.event("click", { id: `row:ios:${UDID_A}` });
   lens.event("hidden", {});
   assert.deepEqual(nikol.stopped, ["viewer"]);
-  assert.deepEqual(nikol.runs.at(-1).args, ["simctl", "shutdown", UDID_A]);
+  assert.deepEqual([nikol.runs.at(-1).command, nikol.runs.at(-1).params], ["stop-ios", { udid: UDID_A }]);
 });
 
 test("a viewer that ends by itself leaves the screen and says so, without shutting anything down", () => {
@@ -304,7 +302,7 @@ test("a viewer that ends by itself leaves the screen and says so, without shutti
   lens.event("exec", ended({ id: "viewer", code: 1, stderr: "could not start: no device\n" }));
   assert.equal(lens.model.screen, null);
   assert.match(lens.model.notice, /could not start: no device/);
-  assert.equal(nikol.runs.slice(before).some((r) => r.args.includes("shutdown")), false);
+  assert.equal(nikol.runs.slice(before).some((r) => r.command === "stop-ios"), false);
 });
 
 test("boots a device and then opens its screen", () => {
@@ -314,7 +312,7 @@ test("boots a device and then opens its screen", () => {
   lens.event("shown", {});
   listedWith(nikol, lens, SHUTDOWN);
   lens.event("click", { id: `act:ios:${UDID_A}` });
-  assert.deepEqual(nikol.runs.at(-1).args, ["simctl", "bootstatus", UDID_A, "-b"]);
+  assert.deepEqual([nikol.runs.at(-1).command, nikol.runs.at(-1).params], ["boot-ios", { udid: UDID_A }]);
   assert.equal(lens.model.busy.get(`ios:${UDID_A}`), "Booting");
   lens.event("exec", ended({ id: `boot:ios:${UDID_A}` }));
   listedWith(nikol, lens, BOOTED);
@@ -353,7 +351,7 @@ test("stops the adb server the Android CLI started, unless an Android screen is 
   lens.start();
   lens.event("shown", {});
   listedWith(nikol, lens, BOOTED);
-  assert.deepEqual(nikol.runs.filter((r) => r.id === "adb-stop").map((r) => [r.program, ...r.args]), [["adb", "kill-server"]]);
+  assert.deepEqual(nikol.runs.filter((r) => r.id === "adb-stop").map((r) => r.command), ["adb-stop"]);
   lens.event("click", { id: "act:android:Small_Phone_36" });
   lens.event("exec", ended({ id: "stop:android:Small_Phone_36" }));
   assert.equal(nikol.runs.filter((r) => r.id === "adb-stop").length, 2);

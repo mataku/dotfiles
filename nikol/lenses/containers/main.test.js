@@ -110,8 +110,8 @@ test("summaryOf counts active and stopped containers", () => {
 
 test("actionOf stops an active container and starts a stopped one", () => {
   const [web, worker] = parseContainers([line(WEB), line(WORKER)].join("\n"));
-  assert.deepEqual(actionOf(web), { label: "Stop", busy: "Stopping", args: ["stop", "aaa111"] });
-  assert.deepEqual(actionOf(worker), { label: "Start", busy: "Starting", args: ["start", "bbb222"] });
+  assert.deepEqual(actionOf(web), { label: "Stop", busy: "Stopping", command: "stop" });
+  assert.deepEqual(actionOf(worker), { label: "Start", busy: "Starting", command: "start" });
 });
 
 test("clockOf prints the time of day", () => {
@@ -142,18 +142,18 @@ function fakeNikol() {
   const timers = [];
   const ui = Object.fromEntries(["column", "row", "text", "dot", "scroll", "button", "spacer", "icon", "spinner", "divider"].map((type) => [type, node(type)]));
   ui.button = (id, children, options) => ({ type: "button", id, children, ...options });
-  return { runs, timers, ui, exec: (id, program, args, options) => runs.push({ id, program, args, options }), timer: { after: (millis, id) => timers.push({ millis, id }) } };
+  return { runs, timers, ui, exec: (id, command, params, options) => runs.push({ id, command, params, options }), timer: { after: (millis, id) => timers.push({ millis, id }) } };
 }
 
 test("the popup lists containers, measures the running ones, then waits to poll again", () => {
   const nikol = fakeNikol();
   const lens = createContainers(nikol);
   lens.start();
-  assert.deepEqual(nikol.runs.map((r) => [r.id, r.program, r.args[0]]), [["ps", "docker", "ps"]]);
+  assert.deepEqual(nikol.runs.map((r) => [r.id, r.command]), [["ps", "ps"]]);
 
   lens.event("exec", ended({ id: "ps", stdout: [line(WEB), line(WORKER)].join("\n") }));
   assert.equal(lens.model.cursor, "aaa111");
-  assert.deepEqual(nikol.runs.at(-1).args.slice(0, 2), ["stats", "--no-stream"]);
+  assert.equal(nikol.runs.at(-1).command, "stats");
 
   lens.event("exec", ended({ id: "stats", stdout: line({ ID: "aaa111", CPUPerc: "0.30%", MemUsage: "24MiB / 7GiB" }) }));
   assert.equal(lens.model.containers.find((c) => c.id === "aaa111").cpu, "0.30%");
@@ -169,7 +169,7 @@ test("keys move the cursor and enter starts or stops the container under it", ()
   lens.event("key", { key: "down" });
   assert.equal(lens.model.cursor, "bbb222");
   lens.event("key", { key: "enter" });
-  assert.deepEqual(nikol.runs.at(-1), { id: "act:bbb222", program: "docker", args: ["start", "bbb222"], options: { timeout: 60000 } });
+  assert.deepEqual(nikol.runs.at(-1), { id: "act:bbb222", command: "start", params: { id: "bbb222" }, options: { timeout: 60000 } });
   assert.equal(lens.model.busy.get("bbb222"), "Starting");
 
   lens.event("exec", ended({ id: "act:bbb222", code: 1, stderr: "no such container" }));

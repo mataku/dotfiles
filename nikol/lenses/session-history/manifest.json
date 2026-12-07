@@ -1,1 +1,16 @@
-{ "name": "Session history", "slot": "popup", "popup": { "width": 760, "maxHeight": 0.7 }, "permissions": { "exec": ["rg", "/usr/bin/find", "sh"] } }
+{
+  "name": "Session history",
+  "slot": "popup",
+  "popup": { "width": 760, "maxHeight": 0.7 },
+  "permissions": {
+    "exec": {
+      "files": { "program": "/usr/bin/find", "args": ["{root}", "-mindepth", "2", "-maxdepth", "2", "-type", "f", "-name", "*.jsonl", "-exec", "/usr/bin/stat", "-f", "%m %z %N", "{}", "+"] },
+      "folders": { "program": "rg", "args": ["--no-config", "--no-ignore", "--color", "never", "--no-heading", "--with-filename", "--no-line-number", "--max-columns", "4000", "--max-depth", "2", "--glob", "*.jsonl", "--only-matching", "--max-count", "1", "--regexp", "\"cwd\":\"(?:[^\"\\\\]|\\\\.)*\"", "{root}"] },
+      "titles": { "program": "rg", "args": ["--no-config", "--no-ignore", "--color", "never", "--no-heading", "--with-filename", "--no-line-number", "--max-columns", "4000", "--max-depth", "2", "--glob", "*.jsonl", "--max-count", "1", "--regexp", "\"type\":\"ai-title\"", "{root}"] },
+      "prompts": { "program": "rg", "args": ["--no-config", "--no-ignore", "--color", "never", "--no-heading", "--with-filename", "--no-line-number", "--max-columns", "4000", "--max-depth", "2", "--glob", "*.jsonl", "--only-matching", "--max-count", "1", "--regexp", "\"lastPrompt\":\"(?:[^\"\\\\]|\\\\.){0,500}", "{root}"] },
+      "names": { "program": "rg", "args": ["--no-config", "--no-ignore", "--color", "never", "--no-heading", "--with-filename", "--no-line-number", "--max-columns", "4000", "--max-depth", "2", "--glob", "*.jsonl", "--regexp", "\"type\":\"(custom-title|agent-name)\"", "{root}"] },
+      "search": { "program": "rg", "args": ["--no-config", "--no-ignore", "--files-with-matches", "--ignore-case", "--fixed-strings", "--max-depth", "2", "--glob", "*.jsonl", "--regexp", "{phrase}", "{root}"] },
+      "roots": { "program": "sh", "args": "*" }
+    }
+  }
+}
