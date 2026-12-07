@@ -271,7 +271,7 @@ function fakeNikol(files = {}) {
     notices,
     files,
     ui,
-    exec: (id, command, params, options) => runs.push({ id, command, params, options }),
+    exec: (command, params, options) => runs.push({ id: options?.id ?? command, command, params, options }),
     timer: { after: (millis, id) => timers.push({ millis, id }) },
     button: { badge: (on) => badges.push(on) },
     dock: { badge: (count) => dockCounts.push(count) },
@@ -288,8 +288,8 @@ function fakeNikol(files = {}) {
 }
 
 const loadOnce = (lens, list) => {
-  lens.event("exec", ended({ id: "network", stdout: NETWORK_UP }));
-  lens.event("exec", ended({ id: "load:github", stdout: JSON.stringify(list) }));
+  lens.event("exec", ended({ command: "network", stdout: NETWORK_UP }));
+  lens.event("exec", ended({ command: "github", stdout: JSON.stringify(list) }));
 };
 
 test("is off until it is turned on, then loads and polls", () => {
@@ -313,7 +313,7 @@ test("loads nothing while the network is down", () => {
   const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
   const lens = createInbox(nikol);
   lens.start();
-  lens.event("exec", ended({ id: "network", stdout: NETWORK_DOWN }));
+  lens.event("exec", ended({ command: "network", stdout: NETWORK_DOWN }));
   assert.equal(nikol.runs.length, 1);
   assert.equal(lens.model.offline, true);
   assert.equal(lens.model.loading, false);

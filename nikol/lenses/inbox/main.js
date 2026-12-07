@@ -238,7 +238,7 @@ export function createInbox(nikol, now = () => Date.now()) {
       return;
     }
     model.loading = true;
-    nikol.exec("network", "network", undefined, { timeout: NETWORK_TIMEOUT_MS });
+    nikol.exec("network", undefined, { timeout: NETWORK_TIMEOUT_MS });
   }
 
   function checked(ended) {
@@ -248,11 +248,11 @@ export function createInbox(nikol, now = () => Date.now()) {
       return;
     }
     model.results = [];
-    SOURCES.forEach((source) => nikol.exec(`load:${source.id}`, source.command, undefined, { timeout: LOAD_TIMEOUT_MS }));
+    SOURCES.forEach((source) => nikol.exec(source.command, undefined, { timeout: LOAD_TIMEOUT_MS }));
   }
 
-  function loaded(id, ended) {
-    const source = SOURCES.find((entry) => entry.id === id);
+  function loaded(command, ended) {
+    const source = SOURCES.find((entry) => entry.command === command);
     if (!source) return;
     model.results.push(resultOf(source, ended));
     if (model.results.length < SOURCES.length) return;
@@ -383,8 +383,8 @@ export function createInbox(nikol, now = () => Date.now()) {
     },
     event(name, payload) {
       if (name === "exec") {
-        if (payload.id === "network") checked(payload);
-        else if (payload.id.startsWith("load:")) loaded(payload.id.slice(5), payload);
+        if (payload.command === "network") checked(payload);
+        else loaded(payload.command, payload);
       } else if (name === "timer") {
         onTimer(payload.id);
       } else if (name === "click") {

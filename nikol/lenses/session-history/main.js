@@ -243,7 +243,7 @@ export function createSessionHistory(nikol) {
     while (model.loading.size < MAX_LOADS && model.queue.length > 0) {
       const load = model.queue.shift();
       model.loading.add(load);
-      nikol.exec(`load:${load}`, load, { root: transcriptsOf(nikol.home) }, { timeout: LOAD_TIMEOUT_MS });
+      nikol.exec(load, { root: transcriptsOf(nikol.home) }, { timeout: LOAD_TIMEOUT_MS });
     }
   }
 
@@ -271,7 +271,7 @@ export function createSessionHistory(nikol) {
     const here = hereOf(model.state);
     const folders = [...new Set([...model.sessions.map((session) => session.folder), ...tabsOf(model.state).map((tab) => tab.directory).filter(isFolder), ...(here ? [here] : [])])];
     model.rootsAsked = folders;
-    nikol.exec("roots", "roots", ["-c", ROOTS_SCRIPT, "sh", ...folders], { timeout: ROOTS_TIMEOUT_MS });
+    nikol.exec("roots", ["-c", ROOTS_SCRIPT, "sh", ...folders], { timeout: ROOTS_TIMEOUT_MS });
   }
 
   function foundRoots(result) {
@@ -418,13 +418,14 @@ export function createSessionHistory(nikol) {
     event(name, payload, state) {
       if (state) model.state = state;
       if (name === "exec") {
-        if (payload.id.startsWith("load:")) loaded(payload.id.slice(5), payload);
-        else if (payload.id === "roots") foundRoots(payload);
-        else if (payload.id.startsWith("search:")) searched(payload.id, payload);
+        if (LOADS.includes(payload.command)) loaded(payload.command, payload);
+        else if (payload.command === "roots") foundRoots(payload);
+        else if (payload.command === "search") searched(payload.id, payload);
       } else if (name === "timer") {
         if (payload.id === `search:${model.searches}`) {
           const phrase = phraseOf(model.query);
-          if (phrase !== null) nikol.exec(payload.id, "search", { phrase, root: transcriptsOf(nikol.home) }, { timeout: SEARCH_TIMEOUT_MS });
+          // The id tells a search's answer from that of one typed before it.
+          if (phrase !== null) nikol.exec("search", { phrase, root: transcriptsOf(nikol.home) }, { id: payload.id, timeout: SEARCH_TIMEOUT_MS });
         }
       } else if (name === "change") {
         model.query = payload.text;

@@ -142,7 +142,7 @@ function fakeNikol() {
   const timers = [];
   const ui = Object.fromEntries(["column", "row", "text", "dot", "scroll", "button", "spacer", "icon", "spinner", "divider"].map((type) => [type, node(type)]));
   ui.button = (id, children, options) => ({ type: "button", id, children, ...options });
-  return { runs, timers, ui, exec: (id, command, params, options) => runs.push({ id, command, params, options }), timer: { after: (millis, id) => timers.push({ millis, id }) } };
+  return { runs, timers, ui, exec: (command, params, options) => runs.push({ id: options?.id ?? command, command, params, options }), timer: { after: (millis, id) => timers.push({ millis, id }) } };
 }
 
 test("the popup lists containers, measures the running ones, then waits to poll again", () => {
@@ -151,11 +151,11 @@ test("the popup lists containers, measures the running ones, then waits to poll 
   lens.start();
   assert.deepEqual(nikol.runs.map((r) => [r.id, r.command]), [["ps", "ps"]]);
 
-  lens.event("exec", ended({ id: "ps", stdout: [line(WEB), line(WORKER)].join("\n") }));
+  lens.event("exec", ended({ command: "ps", stdout: [line(WEB), line(WORKER)].join("\n") }));
   assert.equal(lens.model.cursor, "aaa111");
   assert.equal(nikol.runs.at(-1).command, "stats");
 
-  lens.event("exec", ended({ id: "stats", stdout: line({ ID: "aaa111", CPUPerc: "0.30%", MemUsage: "24MiB / 7GiB" }) }));
+  lens.event("exec", ended({ command: "stats", stdout: line({ ID: "aaa111", CPUPerc: "0.30%", MemUsage: "24MiB / 7GiB" }) }));
   assert.equal(lens.model.containers.find((c) => c.id === "aaa111").cpu, "0.30%");
   assert.deepEqual(nikol.timers, [{ millis: 30000, id: "poll:1" }]);
   assert.equal(lens.model.loading, false);
@@ -165,14 +165,14 @@ test("keys move the cursor and enter starts or stops the container under it", ()
   const nikol = fakeNikol();
   const lens = createContainers(nikol);
   lens.start();
-  lens.event("exec", ended({ id: "ps", stdout: [line(WEB), line(WORKER)].join("\n") }));
+  lens.event("exec", ended({ command: "ps", stdout: [line(WEB), line(WORKER)].join("\n") }));
   lens.event("key", { key: "down" });
   assert.equal(lens.model.cursor, "bbb222");
   lens.event("key", { key: "enter" });
-  assert.deepEqual(nikol.runs.at(-1), { id: "act:bbb222", command: "start", params: { id: "bbb222" }, options: { timeout: 60000 } });
+  assert.deepEqual(nikol.runs.at(-1), { id: "start", command: "start", params: { id: "bbb222" }, options: { timeout: 60000 } });
   assert.equal(lens.model.busy.get("bbb222"), "Starting");
 
-  lens.event("exec", ended({ id: "act:bbb222", code: 1, stderr: "no such container" }));
+  lens.event("exec", ended({ command: "start", params: { id: "bbb222" }, code: 1, stderr: "no such container" }));
   assert.equal(lens.model.busy.has("bbb222"), false);
   assert.equal(lens.model.errors.get("bbb222"), "no such container");
 });
@@ -183,7 +183,7 @@ test("a reload asked for while reading runs once the read ends", () => {
   lens.start();
   lens.event("key", { key: "r" });
   assert.equal(nikol.runs.length, 1);
-  lens.event("exec", ended({ id: "ps", stdout: line(WORKER) }));
+  lens.event("exec", ended({ command: "ps", stdout: line(WORKER) }));
   assert.deepEqual(nikol.runs.map((r) => r.id), ["ps", "ps"]);
 });
 
@@ -191,9 +191,9 @@ test("a timer left from an earlier read does not start another one", () => {
   const nikol = fakeNikol();
   const lens = createContainers(nikol);
   lens.start();
-  lens.event("exec", ended({ id: "ps", stdout: "" }));
+  lens.event("exec", ended({ command: "ps", stdout: "" }));
   lens.event("click", { id: "reload" });
-  lens.event("exec", ended({ id: "ps", stdout: "" }));
+  lens.event("exec", ended({ command: "ps", stdout: "" }));
   lens.event("timer", { id: "poll:1" });
   assert.equal(nikol.runs.length, 2);
   lens.event("timer", { id: "poll:2" });
@@ -204,7 +204,7 @@ test("a missing docker shows instead of the list", () => {
   const nikol = fakeNikol();
   const lens = createContainers(nikol);
   lens.start();
-  lens.event("exec", ended({ id: "ps", code: null, error: "not-found" }));
+  lens.event("exec", ended({ command: "ps", code: null, error: "not-found" }));
   assert.equal(lens.model.failure, "docker was not found in PATH");
   assert.deepEqual(lens.model.containers, []);
 });

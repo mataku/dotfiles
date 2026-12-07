@@ -43,7 +43,7 @@ function fakeNikol() {
     closed: () => closed,
     home: HOME,
     ui,
-    exec: (id, command, params, options) => runs.push({ id, command, params, options }),
+    exec: (command, params, options) => runs.push({ id: options?.id ?? command, command, params, options }),
     run: (name, args) => commands.push({ name, args }),
     timer: { after: (millis, id) => timers.push({ millis, id }) },
     popup: { close: () => closed++ },
@@ -52,11 +52,10 @@ function fakeNikol() {
 
 function loaded(nikol, lens, roots) {
   for (const load of LOADS) {
-    const id = `load:${load}`;
-    lens.event("exec", ended({ id, stdout: raw[load] }), undefined);
+    lens.event("exec", ended({ command: load, stdout: raw[load] }), undefined);
   }
   const asked = nikol.runs.find((run) => run.id === "roots").params.slice(3);
-  lens.event("exec", ended({ id: "roots", stdout: asked.map((folder) => roots[folder] ?? folder).join("\0") + "\0" }));
+  lens.event("exec", ended({ command: "roots", stdout: asked.map((folder) => roots[folder] ?? folder).join("\0") + "\0" }));
 }
 
 test("parseSessions takes the title, else the prompt, and the folder of each transcript", () => {
@@ -78,7 +77,7 @@ test("a load runs at most three programs at once, so a search still has one", ()
   const lens = createSessionHistory(nikol);
   lens.start(state());
   assert.equal(nikol.runs.length, 3);
-  lens.event("exec", ended({ id: "load:files", stdout: raw.files }));
+  lens.event("exec", ended({ command: "files", stdout: raw.files }));
   assert.equal(nikol.runs.length, 4);
 });
 
@@ -153,7 +152,7 @@ test("typing filters at once and searches the transcripts once typing stops", ()
   const search = nikol.runs.at(-1);
   assert.equal(search.id, "search:2");
   assert.deepEqual(search.params, { phrase: "ログ", root: `${HOME}/.claude/projects` });
-  lens.event("exec", ended({ id: "search:2", stdout: `${PATH_B}\n` }));
+  lens.event("exec", ended({ id: "search:2", command: "search", stdout: `${PATH_B}\n` }));
   assert.deepEqual([...lens.model.found], [PATH_B]);
   lens.event("key", { key: "o", ctrl: true });
   assert.equal(lens.model.cursor, PATH_B);
@@ -204,7 +203,7 @@ test("a phrase Nikol refuses to pass to rg leaves the names searched, with no fa
   loaded(nikol, lens, {});
   lens.event("change", { id: "query", text: "--build" });
   lens.event("timer", { id: "search:1" });
-  lens.event("exec", { id: "search:1", code: null, stdout: "", stderr: "", truncated: false, error: "invalid-params" });
+  lens.event("exec", { id: "search:1", command: "search", code: null, stdout: "", stderr: "", truncated: false, error: "invalid-params" });
   assert.equal(lens.model.found, null);
   assert.equal(lens.model.searchFailure, null);
   assert.equal(lens.model.searching, false);

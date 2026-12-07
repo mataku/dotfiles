@@ -142,7 +142,7 @@ export function createContainers(nikol) {
   function read() {
     model.reloadWanted = false;
     model.loading = true;
-    nikol.exec("ps", "ps", undefined, { timeout: READ_TIMEOUT_MS });
+    nikol.exec("ps", undefined, { timeout: READ_TIMEOUT_MS });
   }
 
   function finishRead() {
@@ -173,7 +173,7 @@ export function createContainers(nikol) {
     for (const id of model.errors.keys()) if (!containers.some((container) => container.id === id)) model.errors.delete(id);
     if (!containers.some((container) => container.id === model.cursor)) model.cursor = ids()[0] ?? null;
     if (!containers.some((container) => container.active)) return finishRead();
-    nikol.exec("stats", "stats", undefined, { timeout: READ_TIMEOUT_MS });
+    nikol.exec("stats", undefined, { timeout: READ_TIMEOUT_MS });
   }
 
   function measured(result) {
@@ -187,7 +187,7 @@ export function createContainers(nikol) {
     const action = actionOf(container);
     model.busy.set(id, action.busy);
     model.errors.delete(id);
-    nikol.exec(`act:${id}`, action.command, { id }, { timeout: ACTION_TIMEOUT_MS });
+    nikol.exec(action.command, { id }, { timeout: ACTION_TIMEOUT_MS });
   }
 
   function acted(id, result) {
@@ -288,9 +288,9 @@ export function createContainers(nikol) {
     },
     event(name, payload) {
       if (name === "exec") {
-        if (payload.id === "ps") listed(payload);
-        else if (payload.id === "stats") measured(payload);
-        else if (payload.id.startsWith("act:")) acted(payload.id.slice(4), payload);
+        if (payload.command === "ps") listed(payload);
+        else if (payload.command === "stats") measured(payload);
+        else if (payload.command === "start" || payload.command === "stop") acted(payload.params.id, payload);
       } else if (name === "timer") {
         if (payload.id === `poll:${model.poll}` && !model.loading) read();
       } else if (name === "key") {

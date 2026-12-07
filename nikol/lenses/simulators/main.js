@@ -142,7 +142,7 @@ export function failureOf(result) {
 }
 
 const FOLDS_FILE = "folds.json";
-const ADB_STOP = "adb-stop";
+const ACTIONS = new Set(["boot-ios", "stop-ios", "boot-android", "stop-android"]);
 const SCREEN = "screen";
 const VIEWER_ID = "viewer";
 
@@ -182,14 +182,14 @@ export function createSimulators(nikol) {
       return;
     }
     model.listing = 2;
-    nikol.exec("list:ios", "list-ios", undefined, { timeout: LIST_TIMEOUT_MS });
-    nikol.exec("list:android", "list-android", undefined, { timeout: LIST_TIMEOUT_MS });
+    nikol.exec("list-ios", undefined, { timeout: LIST_TIMEOUT_MS });
+    nikol.exec("list-android", undefined, { timeout: LIST_TIMEOUT_MS });
   }
 
   // Why stop the adb server: the Android CLI starts one that outlives nikol, and macOS then keeps nikol in the Dock as running in the background. The CLI starts it again when it needs it.
   function releaseAdb() {
     if (model.screen?.kind === "android") return;
-    nikol.exec(ADB_STOP, "adb-stop", undefined, { timeout: STOP_TIMEOUT_MS });
+    nikol.exec("adb-stop", undefined, { timeout: STOP_TIMEOUT_MS });
   }
 
   function listed(kind, result) {
@@ -217,7 +217,7 @@ export function createSimulators(nikol) {
     if (!command || model.busy.has(device.key)) return false;
     model.busy.set(device.key, label);
     model.errors.delete(device.key);
-    nikol.exec(`${id}:${device.key}`, command.command, command.params, { timeout: command.timeout });
+    nikol.exec(command.command, command.params, { timeout: command.timeout });
     return true;
   }
 
@@ -230,9 +230,9 @@ export function createSimulators(nikol) {
     run(device, "Stopping", stopCommand(device), "stop");
   }
 
-  function acted(id, result) {
-    const [action, ...rest] = id.split(":");
-    const key = rest.join(":");
+  function acted(result) {
+    const [action, kind] = result.command.split("-");
+    const key = `${kind}:${result.params?.udid ?? result.params?.avd}`;
     model.busy.delete(key);
     if (key.startsWith("android:")) releaseAdb();
     const failure = failureOf(result);
@@ -255,7 +255,7 @@ export function createSimulators(nikol) {
     const command = viewerCommand(screen, tty);
     if (!command) return;
     screen.started = true;
-    nikol.exec(VIEWER_ID, command.command, command.params, { timeout: 0, input: true });
+    nikol.exec(command.command, command.params, { id: VIEWER_ID, timeout: 0, input: true });
   }
 
   function viewerEnded(result) {
@@ -389,10 +389,10 @@ export function createSimulators(nikol) {
       } else if (name === "terminal") {
         terminalStarted(payload.id, payload.tty);
       } else if (name === "exec") {
-        if (payload.id === "list:ios") listed("ios", payload);
-        else if (payload.id === "list:android") listed("android", payload);
+        if (payload.command === "list-ios") listed("ios", payload);
+        else if (payload.command === "list-android") listed("android", payload);
         else if (payload.id === VIEWER_ID) viewerEnded(payload);
-        else if (payload.id.startsWith("boot:") || payload.id.startsWith("stop:")) acted(payload.id, payload);
+        else if (ACTIONS.has(payload.command)) acted(payload);
       } else if (name === "click") {
         onClick(payload.id);
       }
