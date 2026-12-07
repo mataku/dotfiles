@@ -10,7 +10,7 @@
       "prompts": { "program": "rg", "args": ["--no-config", "--no-ignore", "--color", "never", "--no-heading", "--with-filename", "--no-line-number", "--max-columns", "4000", "--max-depth", "2", "--glob", "*.jsonl", "--only-matching", "--max-count", "1", "--regexp", "\"lastPrompt\":\"(?:[^\"\\\\]|\\\\.){0,500}", "{root}"] },
       "names": { "program": "rg", "args": ["--no-config", "--no-ignore", "--color", "never", "--no-heading", "--with-filename", "--no-line-number", "--max-columns", "4000", "--max-depth", "2", "--glob", "*.jsonl", "--regexp", "\"type\":\"(custom-title|agent-name)\"", "{root}"] },
       "search": { "program": "rg", "args": ["--no-config", "--no-ignore", "--files-with-matches", "--ignore-case", "--fixed-strings", "--max-depth", "2", "--glob", "*.jsonl", "--regexp", "{phrase}", "{root}"] },
-      "roots": { "program": "sh", "args": "*" }
+      "roots": { "program": "sh", "args": ["-c", "for d; do if [ -d \"$d\" ]; then r=$d; while [ -n \"$r\" ] && [ ! -e \"$r/.git\" ]; do r=${r%/*}; done; printf \"%s\\0\" \"${r:-$d}\"; else printf \"\\0\"; fi; done", "sh", "{folders...}"] }
     }
   }
 }

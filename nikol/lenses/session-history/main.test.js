@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const lens = await import("./main.js");
-const { ROOTS_SCRIPT, createSessionHistory, failureOf, groupSessions, LOADS, parseRoots, parseSessions, phraseOf, promptRecord, rankSessions, workspaceFor } = lens;
+const { MAX_FOLDERS, createSessionHistory, failureOf, groupSessions, LOADS, parseRoots, parseSessions, phraseOf, promptRecord, rankSessions, workspaceFor } = lens;
 
 const HOME = "/Users/me";
 const ROOT = `${HOME}/.claude/projects`;
@@ -54,7 +54,7 @@ function loaded(nikol, lens, roots) {
   for (const load of LOADS) {
     lens.event("exec", ended({ command: load, stdout: raw[load] }), undefined);
   }
-  const asked = nikol.runs.find((run) => run.id === "roots").params.slice(3);
+  const asked = nikol.runs.find((run) => run.id === "roots").params.folders;
   lens.event("exec", ended({ command: "roots", stdout: asked.map((folder) => roots[folder] ?? folder).join("\0") + "\0" }));
 }
 
@@ -191,7 +191,9 @@ test("the roots script finds the nearest repository, a worktree's too, and marks
   writeFileSync(join(base, "worktree/.git"), "gitdir: elsewhere\n");
   mkdirSync(join(base, "plain"), { recursive: true });
   const folders = [join(base, "repo/app/src"), join(base, "worktree/lib"), join(base, "plain"), join(base, "gone"), join(base, "repo")];
-  const printed = execFileSync("sh", ["-c", ROOTS_SCRIPT, "sh", ...folders]).toString();
+  const rootsCommand = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url), "utf8")).permissions.exec.roots;
+  assert.deepEqual(rootsCommand.args.slice(2), ["sh", "{folders...}"]);
+  const printed = execFileSync(rootsCommand.program, [...rootsCommand.args.slice(0, 3), ...folders]).toString();
   const roots = parseRoots(printed, folders);
   assert.deepEqual(folders.map((folder) => roots.get(folder)), [join(base, "repo"), join(base, "worktree"), join(base, "plain"), "", join(base, "repo")]);
 });
@@ -207,4 +209,21 @@ test("a phrase Nikol refuses to pass to rg leaves the names searched, with no fa
   assert.equal(lens.model.found, null);
   assert.equal(lens.model.searchFailure, null);
   assert.equal(lens.model.searching, false);
+});
+
+test("more folders than Nikol takes in one list are asked in turns", () => {
+  const nikol = fakeNikol();
+  const lens = createSessionHistory(nikol);
+  const tabs = Array.from({ length: MAX_FOLDERS + 2 }, (_, at) => ({ id: at + 10, active: false, directory: `${HOME}/many/${at}`, session: null }));
+  lens.start(state(tabs));
+  for (const load of LOADS) lens.event("exec", ended({ command: load, stdout: raw[load] }), undefined);
+  const turns = () => nikol.runs.filter((run) => run.command === "roots").map((run) => run.params.folders);
+  assert.equal(turns().length, 1);
+  assert.equal(turns()[0].length, MAX_FOLDERS);
+  lens.event("exec", ended({ command: "roots", stdout: turns()[0].map((folder) => `${folder}\0`).join("") }));
+  assert.equal(lens.model.listed, false);
+  assert.equal(turns().length, 2);
+  lens.event("exec", ended({ command: "roots", stdout: turns()[1].map((folder) => `${folder}\0`).join("") }));
+  assert.equal(lens.model.listed, true);
+  assert.equal(lens.model.roots.get(`${HOME}/many/${MAX_FOLDERS + 1}`), `${HOME}/many/${MAX_FOLDERS + 1}`);
 });

@@ -25,10 +25,11 @@ const PADDING_X = 16;
 // "prompts" matches the key and not "type":"last-prompt", since the first record of that type holds no prompt in most transcripts,
 // and cuts the prompt at 500 characters, since with whole lines a few thousand transcripts would pass the 1 MB that exec returns.
 
-// Why the shell walks up to the nearest .git rather than asking git rev-parse: a git per folder took 143ms for 39 folders and held the list back, the walk 5ms with the same roots.
-// Why -e and not -d: a worktree's .git is a file. A folder outside any repository is its own root, as git's failure was before.
-// An empty answer means the folder is gone; NUL ends each answer, since a folder's name may hold a line break.
-export const ROOTS_SCRIPT = 'for d; do if [ -d "$d" ]; then r=$d; while [ -n "$r" ] && [ ! -e "$r/.git" ]; do r=${r%/*}; done; printf "%s\\0" "${r:-$d}"; else printf "\\0"; fi; done';
+// The roots command in manifest.json walks up to the nearest .git in the shell rather than asking git rev-parse: a git per folder took 143ms for 39 folders and held the list back, the walk 5ms with the same roots.
+// It tests .git with -e and not -d, since a worktree's .git is a file, and a folder outside any repository is its own root, as git's failure was before.
+// An empty answer means the folder is gone; NUL ends each answer.
+// Nikol takes at most this many values for one list parameter, so more folders go in turns.
+export const MAX_FOLDERS = 256;
 
 const BLANK = /[\u0000-\u001f\u007f-\u009f\s]+/g;
 const NOT_ASCII = /[^\x00-\x7f]/;
@@ -271,11 +272,23 @@ export function createSessionHistory(nikol) {
     const here = hereOf(model.state);
     const folders = [...new Set([...model.sessions.map((session) => session.folder), ...tabsOf(model.state).map((tab) => tab.directory).filter(isFolder), ...(here ? [here] : [])])];
     model.rootsAsked = folders;
-    nikol.exec("roots", ["-c", ROOTS_SCRIPT, "sh", ...folders], { timeout: ROOTS_TIMEOUT_MS });
+    model.roots = new Map();
+    askRoots();
   }
 
+  function askRoots() {
+    // Kept here rather than read from the event, which repeats at most 8,192 characters of the values.
+    model.rootsTurn = model.rootsAsked.slice(model.roots.size, model.roots.size + MAX_FOLDERS);
+    nikol.exec("roots", { folders: model.rootsTurn }, { timeout: ROOTS_TIMEOUT_MS });
+  }
+
+  // A turn that fails, such as one with a folder Nikol refuses, leaves every folder without a root rather than some.
   function foundRoots(result) {
-    model.roots = failureOf(result, "sh") === null ? parseRoots(result.stdout, model.rootsAsked) : new Map();
+    if (failureOf(result, "sh") !== null) model.roots = new Map();
+    else {
+      for (const [folder, root] of parseRoots(result.stdout, model.rootsTurn)) model.roots.set(folder, root);
+      if (model.roots.size < model.rootsAsked.length) return askRoots();
+    }
     const here = hereOf(model.state);
     const root = here ? model.roots.get(here) || null : null;
     model.here = root === nikol.home ? null : root;
