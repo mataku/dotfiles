@@ -8,7 +8,20 @@ const MARKS = { blocked: "status.blocked", error: "status.error", done: "status.
 const AGENT_INDENT = 22;
 const GAP = 8;
 
+const PLANS = "~/.local/state/agent-timeline";
+const STATUSES = ["pending", "in_progress", "blocked", "done"];
+const COLORS = { pending: "status.pending", in_progress: "status.inProgress", blocked: "status.blocked", done: "status.done" };
+const MAX_DEPTH = 4;
+const LINE_HEIGHT = 1.212;
+const ITEM_PADDING = 6;
+// A ui.item draws its dot 8dp from its left and its title 24dp from it; the arrow and the plan's title stand on the same two lines.
+const ARROW_WIDTH = 12;
+const TITLE_START = 24;
+
 let renaming = null;
+let plans = new Map();
+let plannedSessions = "";
+const expanded = new Set();
 
 function urgencyOf(agent) {
   let most = URGENCY[agent.status] ?? URGENCY.idle;
@@ -16,9 +29,10 @@ function urgencyOf(agent) {
   return most;
 }
 
-function line(tab, agent, depth, menu) {
+function line(tab, agent, depth, menu, session) {
   return {
     tab: tab.id,
+    session,
     name: agent.name,
     app: agent.app,
     status: agent.status,
@@ -30,9 +44,9 @@ function line(tab, agent, depth, menu) {
   };
 }
 
-// The agent and the agents it runs, such as subagents, one step further in.
-function linesOf(tab, agent, depth, menu, into) {
-  into.push(line(tab, agent, depth, menu));
+// The agent and the agents it runs, such as subagents, one step further in. Only the tab's first agent carries the tab's session, since subagents share its plan.
+function linesOf(tab, agent, depth, menu, into, session = null) {
+  into.push(line(tab, agent, depth, menu, session));
   for (const child of agent.children || []) linesOf(tab, child, depth + 1, [], into);
 }
 
@@ -61,13 +75,13 @@ function groupsOf(state) {
       agentsOf(tab).forEach((agent, i) => {
         urgency = Math.min(urgency, urgencyOf(agent));
         const closeIdle = i === 0 && tab.idleWorkers > 0 ? [{ id: "closeIdle", label: "Close Idle Workers" }] : [];
-        linesOf(tab, agent, 0, closeIdle, lines);
+        linesOf(tab, agent, 0, closeIdle, lines, i === 0 ? tab.session ?? null : null);
         if (i > 0) return;
         for (const worker of workers) {
-          for (const workerAgent of agentsOf(worker)) {
+          agentsOf(worker).forEach((workerAgent, j) => {
             urgency = Math.min(urgency, urgencyOf(workerAgent));
-            linesOf(worker, workerAgent, 1, [{ id: "close", label: "Close" }], lines);
-          }
+            linesOf(worker, workerAgent, 1, [{ id: "close", label: "Close" }], lines, j === 0 ? worker.session ?? null : null);
+          });
         }
       });
     }
@@ -169,6 +183,62 @@ function markView(status) {
   return color ? nikol.ui.row([nikol.ui.dot(color, { size: 8 })], { paddingX: 2 }) : nikol.ui.spacer(12);
 }
 
+function itemView({ task, depth, rails, branch, first }) {
+  const noted = task.note !== "" && (task.status === "in_progress" || task.status === "blocked");
+  return nikol.ui.item(task.title, {
+    note: noted ? task.note : "",
+    dot: COLORS[task.status],
+    size: depth === 0 ? 10 : 7,
+    filled: task.status !== "pending",
+    rails: rails.slice(0, depth),
+    branch,
+    up: !first,
+    down: rails[depth],
+    titleColor: task.status === "done" ? "dim" : "fg",
+    lineHeight: LINE_HEIGHT,
+    padding: ITEM_PADDING,
+  });
+}
+
+// Inside the agent's button rather than below it, so that the fill of a shown agent and its joins to the lines around it run under the plan.
+function planView(line, plan) {
+  const open = expanded.has(line.session);
+  const opacity = line.shown ? 0.6 : 0.35;
+  const summary = nikol.ui.button(
+    `plan:${line.session}`,
+    [
+      nikol.ui.row(
+        [
+          nikol.ui.text(open ? "▾" : "▸", { style: "note", width: ARROW_WIDTH, align: "end", opacity }),
+          nikol.ui.column(
+            [
+              nikol.ui.row(
+                [
+                  nikol.ui.text(plan.title, { maxLines: 1, opacity: line.shown ? 1 : 0.5 }),
+                  nikol.ui.text(`${plan.done}/${plan.total}`, { style: "note", grow: false, opacity }),
+                ],
+                { gap: 4, align: "center" },
+              ),
+              nikol.ui.progress(leavesOf(plan.tasks).map((task) => ({ color: COLORS[task.status], share: task.share }))),
+            ],
+            { gap: 4 },
+          ),
+        ],
+        { gap: TITLE_START - ARROW_WIDTH, align: "center" },
+      ),
+    ],
+    { tooltip: open ? "Hide the plan" : "Show the plan" },
+  );
+  const parts = [summary];
+  if (open) parts.push(nikol.ui.column(rowsOf(plan.tasks).map(itemView)));
+  return nikol.ui.column(parts, { gap: 4, paddingX: 12 });
+}
+
+// Not one paddingY for both: the closed plan ends on the bar, which is coloured to its edge, while the open one ends on a ui.item, which keeps 4dp below its text for the lines between dots.
+function planBottom(open) {
+  return open ? GAP - 4 : GAP + 4;
+}
+
 function agentView(line, index) {
   const text = [nikol.ui.text(line.name, { maxLines: 1, opacity: line.shown ? 1 : 0.5 })];
   if (line.message) text.push(nikol.ui.text(line.message, { style: "note", maxLines: 1, opacity: line.shown ? 0.6 : 0.35 }));
@@ -180,7 +250,12 @@ function agentView(line, index) {
     ...(line.since === null ? [] : [nikol.ui.age(line.since)]),
     markView(line.status),
   ];
-  return nikol.ui.button(`tab:${line.tab}:${index}`, [nikol.ui.row(parts, { gap: GAP, paddingX: 12, paddingY: GAP, align: "center" })], {
+  const plan = line.session === null ? undefined : plans.get(line.session)?.plan;
+  const row = nikol.ui.row(parts, { gap: GAP, paddingX: 12, align: "center" });
+  const body = plan
+    ? nikol.ui.column([nikol.ui.spacer(GAP), row, nikol.ui.spacer(GAP), planView(line, plan), nikol.ui.spacer(planBottom(expanded.has(line.session)))])
+    : nikol.ui.column([row], { paddingY: GAP });
+  return nikol.ui.button(`tab:${line.tab}:${index}`, [body], {
     selected: line.shown,
     joinAbove: line.joinAbove,
     joinBelow: line.joinBelow,
@@ -231,10 +306,92 @@ function nestedView(state, agents) {
 
 const idOf = (key) => Number(key.split(":")[1]);
 
+const textOf = (value) => (typeof value === "string" ? value.trim().slice(0, 500) : "");
+
+function tasksOf(input, depth) {
+  if (!Array.isArray(input) || depth > MAX_DEPTH) return [];
+  return input
+    .filter((raw) => raw && textOf(raw.title) !== "")
+    .map((raw) => ({
+      title: textOf(raw.title),
+      status: STATUSES.includes(raw.status) ? raw.status : "pending",
+      note: textOf(raw.note),
+      share: typeof raw.share === "number" && raw.share > 0 ? raw.share : 0,
+      children: tasksOf(raw.children, depth + 1),
+    }));
+}
+
+export function parsePlan(text) {
+  if (typeof text !== "string") return null;
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (body?.version !== 1 || typeof body.plan !== "object" || body.plan === null) return null;
+  const tasks = tasksOf(body.plan.tasks, 1);
+  if (tasks.length === 0) return null;
+  return {
+    title: textOf(body.plan.title) || "Untitled",
+    done: Math.floor(Number(body.plan.done) || 0),
+    total: Math.floor(Number(body.plan.total) || 0),
+    tasks,
+  };
+}
+
+export function leavesOf(tasks) {
+  return tasks.flatMap((task) => (task.children.length === 0 ? [task] : leavesOf(task.children)));
+}
+
+export function rowsOf(tasks, depth = 0, rails = []) {
+  return tasks.flatMap((task, i) => {
+    const last = i === tasks.length - 1;
+    const row = { task, depth, rails: [...rails, !last], branch: depth > 0 && i === 0, first: i === 0 };
+    return [row, ...rowsOf(task.children, depth + 1, [...rails, !last])];
+  });
+}
+
+export function sessionsOf(agents) {
+  return agents.filter((line) => !line.group && typeof line.session === "string").map((line) => line.session);
+}
+
+export function readPlans(sessions, read, previous) {
+  const next = new Map();
+  for (const session of sessions) {
+    const text = read(`${PLANS}/${session}.json`);
+    const kept = previous.get(session);
+    if (kept && kept.text === text) {
+      next.set(session, kept);
+      continue;
+    }
+    const plan = parsePlan(text);
+    if (plan) next.set(session, { text, plan });
+  }
+  return next;
+}
+
+// Files are read only when a plan file changes or the sessions on the list do, since the state changes several times a second while agents work.
+function reloadPlans(agents) {
+  const sessions = sessionsOf(agents);
+  plannedSessions = sessions.join(",");
+  plans = readPlans(sessions, nikol.readTextFile, plans);
+  for (const session of expanded) if (!sessions.includes(session)) expanded.delete(session);
+}
+
 nikol.register({
-  event(name, payload) {
+  start(state) {
+    nikol.watchFolder(PLANS);
+    reloadPlans(agentLines(state));
+  },
+  event(name, payload, state) {
+    if (name === "folder") reloadPlans(agentLines(state));
     if (name === "click") {
-      if (payload.id === "workspace.create") nikol.run("workspace.create");
+      if (payload.id.startsWith("plan:")) {
+        const session = payload.id.slice("plan:".length);
+        if (expanded.has(session)) expanded.delete(session);
+        else expanded.add(session);
+      } else if (payload.id === "workspace.create") nikol.run("workspace.create");
       else if (payload.id.startsWith("tab:")) nikol.run("tab.select", { id: idOf(payload.id) });
       else if (payload.id.startsWith("workspace:") || payload.id.startsWith("group:")) nikol.run("workspace.select", { id: idOf(payload.id) });
     }
@@ -253,6 +410,7 @@ nikol.register({
   },
   render(state) {
     const agents = agentLines(state);
+    if (sessionsOf(agents).join(",") !== plannedSessions) reloadPlans(agents);
     return state.sidebar.layout === "nested" ? nestedView(state, agents) : splitView(state, agents);
   },
 });

@@ -14,6 +14,15 @@ The task plan of the coding agent in the shown tab, with its progress, in the pa
 
 Test it with `node --test nikol/lenses/timeline/main.test.js`.
 
+### sidebar
+
+Nikol's own sidebar (`examples/lenses/sidebar` in nikol) with the task plan of each agent under its line. The plan is the same `~/.local/state/agent-timeline/<session id>.json` the timeline lens reads, for the session nikol reports for each tab.
+
+- Under the first agent of a tab, or of a worker's tab, it shows the plan's title, the count of tasks done and the plan's bar. A click on that line opens every task of the plan as the timeline lens draws it, and another click closes it; it does not select the tab.
+- It reads the files only when the folder reports a change or the sessions on the list change, not on every change of nikol's state.
+
+Test it with `node --test nikol/lenses/sidebar/main.test.js`.
+
 ### containers
 
 A popup of the Docker containers, grouped by compose project, with their state, CPU, memory and ports; ↑↓ select, Enter starts or stops the selected one, `r` reads them again. It is the herdr.app mod `herdr-app/mods/containers` moved to nikol's API: `docker` runs through `exec`, and the polling loop became `exec` events and a 30-second `timer.after`.

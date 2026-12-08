@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-globalThis.nikol = { register: () => {}, ui: {} };
-const { agentLines, nestedLines, menuOf, workspaceLook, workspaceMove } = await import("./main.js");
+const registered = [];
+const files = {};
+const ui = new Proxy({}, { get: (_, type) => (...args) => ({ type, args }) });
+globalThis.nikol = { register: (lens) => registered.push(lens), ui, readTextFile: (path) => files[path] ?? null, watchFolder: () => {}, run: () => {} };
+const { agentLines, nestedLines, menuOf, workspaceLook, workspaceMove, readPlans } = await import("./main.js");
 
 const agent = (name, status, children = []) => ({ app: "claude-code", name, status, unread: false, message: "", since: 1000, children });
 const tab = (id, name, agents = [], extra = {}) => ({ id, name, directory: `/src/${name}`, active: false, agents, session: null, shown: false, startedBy: null, idleWorkers: 0, app: null, ...extra });
@@ -77,4 +80,80 @@ test("a workspace dragged into another place moves before the one it now sits be
 test("split, the active workspace is filled and no name is bold or faded", () => {
   assert.deepEqual(workspaceLook({ active: true }, false), { bold: false, opacity: 1, selected: true });
   assert.deepEqual(workspaceLook({ active: false }, false), { bold: false, opacity: 1, selected: false });
+});
+
+const planFile = (tasks) => JSON.stringify({ version: 1, agent: "claude", plan: { title: "Ship", percent: 0, done: 1, total: 3, tasks } });
+const tasks = [
+  { title: "Research", status: "done", share: 0.5, children: [] },
+  {
+    title: "Build", status: "in_progress", share: 0.5,
+    children: [
+      { title: "Tree", status: "blocked", share: 0.25, children: [] },
+      { title: "Bar", status: "in_progress", share: 0.25, children: [] },
+    ],
+  },
+];
+
+test("only a tab's first agent carries the tab's session, for itself and for each worker", () => {
+  const withSessions = structuredClone(state);
+  const tabs = withSessions.workspaces[0].tabs;
+  tabs[0].session = "lead";
+  tabs[2].session = "worker";
+  const sessions = agentLines(withSessions).filter((line) => !line.group).map((line) => [line.name, line.session]);
+  assert.deepEqual(sessions, [["Asks", null], ["Fix the build", "lead"], ["Explore", null], ["Review", "worker"], ["Codex", null]]);
+});
+
+test("a plan file whose text did not change keeps its parsed plan, and a session without a plan has none", () => {
+  const path = "~/.local/state/agent-timeline/s1.json";
+  const read = (p) => (p === path ? planFile(tasks) : null);
+  const first = readPlans(["s1", "s2"], read, new Map());
+  assert.deepEqual([...first.keys()], ["s1"]);
+  assert.equal(readPlans(["s1"], read, first).get("s1"), first.get("s1"));
+});
+
+const find = (node, match, found = []) => {
+  if (node === null || typeof node !== "object") return found;
+  if (match(node)) found.push(node);
+  for (const value of Array.isArray(node) ? node : Object.values(node)) find(value, match, found);
+  return found;
+};
+
+test("an agent with a plan shows its bar, and a click on it opens every task without selecting the tab", () => {
+  const lens = registered[0];
+  const withPlan = structuredClone(state);
+  withPlan.sidebar = { layout: "split" };
+  withPlan.workspaces[0].tabs[0].session = "lead";
+  files["~/.local/state/agent-timeline/lead.json"] = planFile(tasks);
+  const runs = [];
+  nikol.run = (...args) => runs.push(args);
+
+  lens.start(withPlan);
+  const bottom = (tree) => find(tree, (node) => node.type === "button" && node.args[0].startsWith("tab:1:"))[0].args[1][0].args[0].at(-1).args[0];
+  const closed = lens.render(withPlan);
+  assert.equal(bottom(closed), 12);
+  assert.equal(find(closed, (node) => node.type === "progress").length, 1);
+  assert.equal(find(closed, (node) => node.type === "item").length, 0);
+  assert.ok(find(closed, (node) => node.type === "text" && node.args[0] === "Ship").length > 0);
+  assert.equal(find(closed, (node) => node.type === "text" && node.args[0] === "Bar").length, 0);
+
+  lens.event("click", { id: "plan:lead" }, withPlan);
+  const open = lens.render(withPlan);
+  assert.equal(bottom(open), 4);
+  assert.deepEqual(find(open, (node) => node.type === "item").map((node) => node.args[0]), ["Research", "Build", "Tree", "Bar"]);
+  assert.deepEqual(runs, []);
+
+  lens.event("click", { id: "plan:lead" }, withPlan);
+  assert.equal(find(lens.render(withPlan), (node) => node.type === "item").length, 0);
+});
+
+test("a changed plan file shows once the folder reports it", () => {
+  const lens = registered[0];
+  const withPlan = structuredClone(state);
+  withPlan.sidebar = { layout: "nested" };
+  withPlan.workspaces[0].tabs[0].session = "lead";
+  files["~/.local/state/agent-timeline/lead.json"] = planFile(tasks);
+  lens.start(withPlan);
+  files["~/.local/state/agent-timeline/lead.json"] = JSON.stringify({ version: 1, plan: { title: "Renamed", tasks } });
+  lens.event("folder", {}, withPlan);
+  assert.ok(find(lens.render(withPlan), (node) => node.type === "text" && node.args[0] === "Renamed").length > 0);
 });
