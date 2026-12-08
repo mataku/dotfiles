@@ -14,9 +14,12 @@ const COLORS = { pending: "status.pending", in_progress: "status.inProgress", bl
 const MAX_DEPTH = 4;
 const LINE_HEIGHT = 1.212;
 const ITEM_PADDING = 6;
-// A ui.item draws its dot 8dp from its left and its title 24dp from it; the arrow and the plan's title stand on the same two lines.
-const ARROW_WIDTH = 12;
-const TITLE_START = 24;
+// The plan's header starts where the agent's line does, with its padding giving the hover fill room outside that edge.
+const PLAN_EDGE = 12;
+const HEADER_PADDING = 4;
+// ui.disclosure centres its chevron 6dp in and starts its children 16dp in, and ui.item centres its dot 8dp in and starts its title 24dp in: the tree moves so that its dots sit under the chevron and its titles under the plan's title.
+const TREE_START = PLAN_EDGE + 6 - 8;
+const TITLE_INSET = TREE_START + 24 - (PLAN_EDGE + 16);
 
 let renaming = null;
 let plans = new Map();
@@ -204,39 +207,34 @@ function itemView({ task, depth, rails, branch, first }) {
 function planView(line, plan) {
   const open = expanded.has(line.session);
   const opacity = line.shown ? 0.6 : 0.35;
-  const summary = nikol.ui.button(
+  const header = nikol.ui.disclosure(
     `plan:${line.session}`,
+    open,
     [
-      nikol.ui.row(
+      nikol.ui.column(
         [
-          nikol.ui.text(open ? "▾" : "▸", { style: "note", width: ARROW_WIDTH, align: "end", opacity }),
-          nikol.ui.column(
+          nikol.ui.row(
             [
-              nikol.ui.row(
-                [
-                  nikol.ui.text(plan.title, { maxLines: 1, opacity: line.shown ? 1 : 0.5 }),
-                  nikol.ui.text(`${plan.done}/${plan.total}`, { style: "note", grow: false, opacity }),
-                ],
-                { gap: 4, align: "center" },
-              ),
-              nikol.ui.progress(leavesOf(plan.tasks).map((task) => ({ color: COLORS[task.status], share: task.share }))),
+              nikol.ui.text(plan.title, { maxLines: 1, opacity: line.shown ? 1 : 0.5 }),
+              nikol.ui.text(`${plan.done}/${plan.total}`, { style: "note", grow: false, opacity }),
             ],
-            { gap: 4 },
+            { gap: 4, align: "center" },
           ),
+          nikol.ui.progress(leavesOf(plan.tasks).map((task) => ({ color: COLORS[task.status], share: task.share }))),
         ],
-        { gap: TITLE_START - ARROW_WIDTH, align: "center" },
+        { gap: 6, paddingLeft: TITLE_INSET },
       ),
     ],
-    { tooltip: open ? "Hide the plan" : "Show the plan" },
+    { padding: HEADER_PADDING },
   );
-  const parts = [summary];
-  if (open) parts.push(nikol.ui.column(rowsOf(plan.tasks).map(itemView)));
-  return nikol.ui.column(parts, { gap: 4, paddingX: 12 });
+  const parts = [nikol.ui.column([header], { paddingX: PLAN_EDGE - HEADER_PADDING })];
+  if (open) parts.push(nikol.ui.column(rowsOf(plan.tasks).map(itemView), { paddingLeft: TREE_START, paddingRight: PLAN_EDGE }));
+  return nikol.ui.column(parts);
 }
 
 // Not one paddingY for both: the closed plan ends on the bar, which is coloured to its edge, while the open one ends on a ui.item, which keeps 4dp below its text for the lines between dots.
 function planBottom(open) {
-  return open ? GAP - 4 : GAP + 4;
+  return open ? GAP - 4 : GAP + 4 - HEADER_PADDING;
 }
 
 function agentView(line, index) {
@@ -253,7 +251,7 @@ function agentView(line, index) {
   const plan = line.session === null ? undefined : plans.get(line.session)?.plan;
   const row = nikol.ui.row(parts, { gap: GAP, paddingX: 12, align: "center" });
   const body = plan
-    ? nikol.ui.column([nikol.ui.spacer(GAP), row, nikol.ui.spacer(GAP), planView(line, plan), nikol.ui.spacer(planBottom(expanded.has(line.session)))])
+    ? nikol.ui.column([nikol.ui.spacer(GAP), row, nikol.ui.spacer(GAP - HEADER_PADDING), planView(line, plan), nikol.ui.spacer(planBottom(expanded.has(line.session)))])
     : nikol.ui.column([row], { paddingY: GAP });
   return nikol.ui.button(`tab:${line.tab}:${index}`, [body], {
     selected: line.shown,

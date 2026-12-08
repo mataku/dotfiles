@@ -118,7 +118,7 @@ const find = (node, match, found = []) => {
   return found;
 };
 
-test("an agent with a plan shows its bar, and a click on it opens every task without selecting the tab", () => {
+test("an agent with a plan shows a header with its bar, and a click on it opens every task without selecting the tab", () => {
   const lens = registered[0];
   const withPlan = structuredClone(state);
   withPlan.sidebar = { layout: "split" };
@@ -130,7 +130,8 @@ test("an agent with a plan shows its bar, and a click on it opens every task wit
   lens.start(withPlan);
   const bottom = (tree) => find(tree, (node) => node.type === "button" && node.args[0].startsWith("tab:1:"))[0].args[1][0].args[0].at(-1).args[0];
   const closed = lens.render(withPlan);
-  assert.equal(bottom(closed), 12);
+  assert.equal(bottom(closed), 8);
+  assert.deepEqual(find(closed, (node) => node.type === "disclosure").map((node) => node.args.slice(0, 2)), [["plan:lead", false]]);
   assert.equal(find(closed, (node) => node.type === "progress").length, 1);
   assert.equal(find(closed, (node) => node.type === "item").length, 0);
   assert.ok(find(closed, (node) => node.type === "text" && node.args[0] === "Ship").length > 0);
