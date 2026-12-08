@@ -5,7 +5,7 @@ const registered = [];
 const files = {};
 const ui = new Proxy({}, { get: (_, type) => (...args) => ({ type, args }) });
 globalThis.nikol = { register: (lens) => registered.push(lens), ui, readTextFile: (path) => files[path] ?? null, watchFolder: () => {}, run: () => {} };
-const { agentLines, nestedLines, menuOf, workspaceLook, workspaceMove, readPlans } = await import("./main.js");
+const { agentLines, nestedLines, menuOf, workspaceLook, workspaceMove, readPlans, stepColor } = await import("./main.js");
 
 const agent = (name, status, children = []) => ({ app: "claude-code", name, status, unread: false, message: "", since: 1000, children });
 const tab = (id, name, agents = [], extra = {}) => ({ id, name, directory: `/src/${name}`, active: false, agents, session: null, shown: false, startedBy: null, idleWorkers: 0, app: null, ...extra });
@@ -157,4 +157,8 @@ test("a changed plan file shows once the folder reports it", () => {
   files["~/.local/state/agent-timeline/lead.json"] = JSON.stringify({ version: 1, plan: { title: "Renamed", tasks } });
   lens.event("folder", {}, withPlan);
   assert.ok(find(lens.render(withPlan), (node) => node.type === "text" && node.args[0] === "Renamed").length > 0);
+});
+
+test("only the steps in progress or blocked keep the full text colour", () => {
+  assert.deepEqual(["pending", "in_progress", "blocked", "done"].map(stepColor), ["dim", "fg", "fg", "dim"]);
 });

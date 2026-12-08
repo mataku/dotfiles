@@ -13,13 +13,16 @@ const STATUSES = ["pending", "in_progress", "blocked", "done"];
 const COLORS = { pending: "status.pending", in_progress: "status.inProgress", blocked: "status.blocked", done: "status.done" };
 const MAX_DEPTH = 4;
 const LINE_HEIGHT = 1.212;
-const ITEM_PADDING = 6;
+const ITEM_PADDING = 4;
 // The plan's header starts where the agent's line does, with its padding giving the hover fill room outside that edge.
 const PLAN_EDGE = 12;
 const HEADER_PADDING = 4;
-// ui.disclosure centres its chevron 6dp in and starts its children 16dp in, and ui.item centres its dot 8dp in and starts its title 24dp in: the tree moves so that its dots sit under the chevron and its titles under the plan's title.
-const TREE_START = PLAN_EDGE + 6 - 8;
-const TITLE_INSET = TREE_START + 24 - (PLAN_EDGE + 16);
+const DOT_SIZE = 10;
+// The plan's title starts where the agent's name does, after its 14dp icon, and ui.disclosure starts its children 16dp in.
+const TITLE_START = PLAN_EDGE + 14 + GAP;
+const TITLE_INSET = TITLE_START - (PLAN_EDGE + 16);
+// ui.item centres its dot 8dp in. Not under the chevron, in the column of the agents' icons: with many agents listed, an open plan's dots there read as more agents.
+const TREE_START = TITLE_START + DOT_SIZE / 2 - 8;
 
 let renaming = null;
 let plans = new Map();
@@ -186,18 +189,22 @@ function markView(status) {
   return color ? nikol.ui.row([nikol.ui.dot(color, { size: 8 })], { paddingX: 2 }) : nikol.ui.spacer(12);
 }
 
+export function stepColor(status) {
+  return status === "in_progress" || status === "blocked" ? "fg" : "dim";
+}
+
 function itemView({ task, depth, rails, branch, first }) {
   const noted = task.note !== "" && (task.status === "in_progress" || task.status === "blocked");
   return nikol.ui.item(task.title, {
     note: noted ? task.note : "",
     dot: COLORS[task.status],
-    size: depth === 0 ? 10 : 7,
+    size: depth === 0 ? DOT_SIZE : 7,
     filled: task.status !== "pending",
     rails: rails.slice(0, depth),
     branch,
     up: !first,
     down: rails[depth],
-    titleColor: task.status === "done" ? "dim" : "fg",
+    titleColor: stepColor(task.status),
     lineHeight: LINE_HEIGHT,
     padding: ITEM_PADDING,
   });
@@ -215,7 +222,7 @@ function planView(line, plan) {
         [
           nikol.ui.row(
             [
-              nikol.ui.text(plan.title, { maxLines: 1, opacity: line.shown ? 1 : 0.5 }),
+              nikol.ui.text(plan.title, { maxLines: 1, opacity: line.shown ? 0.7 : 0.35 }),
               nikol.ui.text(`${plan.done}/${plan.total}`, { style: "note", grow: false, opacity }),
             ],
             { gap: 4, align: "center" },
@@ -228,7 +235,7 @@ function planView(line, plan) {
     { padding: HEADER_PADDING },
   );
   const parts = [nikol.ui.column([header], { paddingX: PLAN_EDGE - HEADER_PADDING })];
-  if (open) parts.push(nikol.ui.column(rowsOf(plan.tasks).map(itemView), { paddingLeft: TREE_START, paddingRight: PLAN_EDGE }));
+  if (open) parts.push(nikol.ui.spacer(4), nikol.ui.column(rowsOf(plan.tasks).map(itemView), { paddingLeft: TREE_START, paddingRight: PLAN_EDGE }));
   return nikol.ui.column(parts);
 }
 
