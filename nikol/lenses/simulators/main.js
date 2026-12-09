@@ -356,17 +356,18 @@ export function createSimulators(nikol) {
   }
 
   function screenView() {
-    const bar = ui.row(
-      [
+    return ui.panel({
+      showTitle: false,
+      header: [
         textButton("back", "‹ Simulators"),
         ui.text(model.screen.name, { maxLines: 1 }),
+        ui.fill(),
         textButton("home", "Home"),
         textButton("lock", "Lock"),
         textButton("rotate", "Rotate"),
       ],
-      { gap: 4, height: 32 },
-    );
-    return ui.column([bar, ui.divider(), ui.terminal(SCREEN)], { gap: 4 });
+      body: ui.terminal(SCREEN),
+    });
   }
 
   const redraw = () => {

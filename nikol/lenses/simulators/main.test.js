@@ -208,6 +208,8 @@ function fakeNikol(files = {}) {
   const ui = Object.fromEntries(["column", "row", "text", "dot", "scroll", "icon", "spinner", "divider", "spacer"].map((type) => [type, node(type)]));
   ui.button = (id, children, options) => ({ type: "button", id, children, ...options });
   ui.terminal = (id) => ({ type: "terminal", id });
+  ui.fill = () => ({ type: "fill" });
+  ui.panel = (options) => ({ type: "panel", ...options });
   const exec = (command, params, options) => runs.push({ id: options?.id ?? command, command, params, options });
   exec.stop = (id) => stopped.push(id);
   exec.write = (id, text) => written.push([id, text]);
@@ -253,6 +255,9 @@ test("shows a running device's screen in a terminal and hands its tty to the vie
   listedWith(nikol, lens, BOOTED);
   lens.event("click", { id: `row:ios:${UDID_A}` });
   assert.match(treeOf(lens), /"type":"terminal","id":"screen"/);
+  const screen = lens.render();
+  assert.equal(screen.showTitle, false, "the back button starts the title row in place of the lens's name");
+  assert.equal(screen.header[0].id, "back");
   lens.event("terminal", { id: "screen", tty: "/dev/ttys021" });
   const viewer = nikol.runs.at(-1);
   assert.equal(viewer.id, "viewer");
