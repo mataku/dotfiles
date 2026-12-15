@@ -61,3 +61,12 @@ A popup of past Claude Code sessions across every folder, newest first, with tho
 - nikol opens it with the key set for "Open Session history" in Settings, Keyboard Shortcuts.
 
 Test it with `node --test nikol/lenses/session-history/main.test.js`.
+
+### workspace-jump
+
+A popup that goes to a workspace by name: typing filters the workspaces, ↑↓ select, Enter or a click goes to the selected one. A red dot marks a workspace where an agent waits for an answer.
+
+- It starts on the first workspace that is not on screen, and lists names that start with the typed text first.
+- nikol opens it with the key set for "Open Workspace jump" in Settings, Keyboard Shortcuts (⌘⇧J).
+
+Test it with `node --test nikol/lenses/workspace-jump/main.test.js`.
