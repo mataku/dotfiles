@@ -69,7 +69,7 @@ test("nested, every workspace is followed by its own agents", () => {
 
 test("nested, every workspace name is bold, and the ones not active are faded rather than filled", () => {
   assert.deepEqual(workspaceLook({ active: true }, true), { bold: true, opacity: 1, selected: false });
-  assert.deepEqual(workspaceLook({ active: false }, true), { bold: true, opacity: 0.5, selected: false });
+  assert.deepEqual(workspaceLook({ active: false }, true), { bold: true, opacity: 0.6, selected: false });
 });
 
 test("a workspace dragged into another place moves before the one it now sits before, or to the end", () => {

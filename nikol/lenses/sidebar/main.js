@@ -147,7 +147,7 @@ function headingView() {
  */
 export function workspaceLook(workspace, nested) {
   if (!nested) return { bold: false, opacity: 1, selected: workspace.active };
-  return { bold: true, opacity: workspace.active ? 1 : 0.5, selected: false };
+  return { bold: true, opacity: workspace.active ? 1 : 0.6, selected: false };
 }
 
 function workspaceView(workspace, nested) {
