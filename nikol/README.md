@@ -70,3 +70,11 @@ A popup that goes to a workspace by name: typing filters the workspaces, ↑↓ 
 - nikol opens it with the key set for "Open Workspace jump" in Settings, Keyboard Shortcuts (⌘⇧J).
 
 Test it with `node --test nikol/lenses/workspace-jump/main.test.js`.
+
+### footer
+
+Nikol's own footer (`examples/lenses/footer` in nikol) with the keys that switch tabs and panes and go to the next waiting agent. The keys for previous and next are one entry, such as `⇧⌘[ ]`, and follow the keys set in Settings.
+
+- These three only show their keys and take no click, since nikol does not let a lens run `tab.next`, `pane.next` or `tab.nextWaiting`.
+
+Test it with `node --test nikol/lenses/footer/main.test.js`.
