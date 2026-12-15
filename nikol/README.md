@@ -37,7 +37,7 @@ Test it with `node --test nikol/lenses/containers/main.test.js`.
 Unread GitHub notifications beside the terminal, opened from the Inbox button in the tab bar. It is the herdr.app mod `herdr-app/mods/inbox` moved to nikol's side slot, with its SVG icons copied as they are.
 
 - It is off until turned on; while on, it runs in the background (`"side": { "background": true }`), loads `gh api notifications` every 5 minutes after `scutil --nwi` says the network is up, and puts a dot on its button while anything waits.
-- A click on a row copies the notification's link; Done hides it until it is updated. The on/off switch, the last load and the done marks are kept with nikol's `data` API in `~/Library/Application Support/nikol/lens-data/inbox/`.
+- A click on a row copies the notification's link; Done hides it until it is updated and marks its thread read on GitHub with `gh api --method PATCH notifications/threads/<id>`, one thread at a time; a failure is ignored and the row stays hidden. The on/off switch, the last load and the done marks are kept with nikol's `data` API in `~/Library/Application Support/nikol/lens-data/inbox/`.
 
 Test it with `node --test nikol/lenses/inbox/main.test.js`.
 

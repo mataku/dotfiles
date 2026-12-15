@@ -6,7 +6,8 @@
   "permissions": {
     "exec": {
       "network": { "program": "/usr/sbin/scutil", "args": ["--nwi"] },
-      "github": { "program": "gh", "args": ["api", "notifications?per_page=50"] }
+      "github": { "program": "gh", "args": ["api", "notifications?per_page=50"] },
+      "github-read": { "program": "sh", "args": ["-c", "exec gh api --method PATCH \"notifications/threads/$1\"", "sh", "{thread}"] }
     }
   }
 }

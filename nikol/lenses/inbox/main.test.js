@@ -431,3 +431,37 @@ test("rows reach near the panel's edges while their text lines up with the inbox
   const [empty] = lens.render().first.body.first;
   assert.deepEqual([empty.type, empty.paddingX, empty.first[0].first], ["row", 8, "Nothing waiting"]);
 });
+
+const reads = (nikol) => nikol.runs.filter((run) => run.command === "github-read").map((run) => run.params.thread);
+const loadedInbox = (list) => {
+  const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
+  const lens = createInbox(nikol, () => 5000);
+  lens.start();
+  loadOnce(lens, list);
+  return { nikol, lens };
+};
+
+test("marking an item done marks its thread read on GitHub", () => {
+  const { nikol, lens } = loadedInbox([notification()]);
+  lens.event("click", { id: "done:github:100" });
+  assert.deepEqual(reads(nikol), ["100"]);
+});
+
+test("marks threads read one at a time, going on after a failure", () => {
+  const { nikol, lens } = loadedInbox([notification({ id: "1" }), notification({ id: "2" }), notification({ id: "3" })]);
+  ["1", "2", "3"].forEach((id) => lens.event("click", { id: `done:github:${id}` }));
+  assert.deepEqual(reads(nikol), ["1"]);
+  lens.event("exec", ended({ command: "github-read", params: { thread: "1" } }));
+  assert.deepEqual(reads(nikol), ["1", "2"]);
+  lens.event("exec", ended({ command: "github-read", params: { thread: "2" }, code: 1, stderr: "gh: HTTP 403" }));
+  assert.deepEqual(reads(nikol), ["1", "2", "3"]);
+});
+
+test("an item stays done and nothing is shown when GitHub did not mark it read", () => {
+  const { nikol, lens } = loadedInbox([notification()]);
+  lens.event("click", { id: "done:github:100" });
+  const done = nikol.files["done.json"];
+  lens.event("exec", ended({ command: "github-read", params: { thread: "100" }, code: 1, stderr: "gh: HTTP 403" }));
+  assert.equal(nikol.files["done.json"], done);
+  assert.equal(lens.render().first.body.first[0].first[0].first, "Nothing waiting");
+});

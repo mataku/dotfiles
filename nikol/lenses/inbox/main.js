@@ -137,6 +137,7 @@ export const SOURCES = [
     label: "GitHub",
     program: "gh",
     command: "github",
+    readCommand: "github-read",
     parse: parseNotifications,
   },
 ];
@@ -201,6 +202,8 @@ export function createInbox(nikol, now = () => Date.now()) {
     loading: false,
     reloadAgain: false,
     results: [],
+    unsent: [],
+    sending: null,
     poll: 0,
   };
   let tree = null;
@@ -292,6 +295,21 @@ export function createInbox(nikol, now = () => Date.now()) {
     if (!item) return;
     model.done = { ...model.done, [key]: item.updatedAt };
     save(DONE_FILE, model.done);
+    const source = SOURCES.find((entry) => entry.id === item.source);
+    if (!source?.readCommand) return;
+    model.unsent.push({ command: source.readCommand, thread: item.id });
+    sendNext();
+  }
+
+  function sendNext() {
+    if (model.sending || model.unsent.length === 0) return;
+    model.sending = model.unsent.shift();
+    nikol.exec(model.sending.command, { thread: model.sending.thread }, { timeout: LOAD_TIMEOUT_MS });
+  }
+
+  function sent() {
+    model.sending = null;
+    sendNext();
   }
 
   function copy(key) {
@@ -384,6 +402,7 @@ export function createInbox(nikol, now = () => Date.now()) {
     event(name, payload) {
       if (name === "exec") {
         if (payload.command === "network") checked(payload);
+        else if (payload.command === model.sending?.command) sent();
         else loaded(payload.command, payload);
       } else if (name === "timer") {
         onTimer(payload.id);
