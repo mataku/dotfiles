@@ -105,6 +105,9 @@ jobs:
     - name: Verify herdr.app config
       run: bash ~/src/github.com/mataku/dotfiles/scripts/ci/verify-herdr-app.sh
 
+    - name: Verify the nikol simulators viewer's packages
+      run: test -f ~/src/github.com/mataku/dotfiles/nikol/simulators-viewer/node_modules/serve-sim/package.json || { echo "::error::the bootstrap task did not install serve-sim for nikol"; exit 1; }
+
     - name: Install wezterm for config verification
       env:
         HOMEBREW_NO_AUTO_UPDATE: "1"

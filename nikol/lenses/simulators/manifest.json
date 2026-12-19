@@ -11,8 +11,8 @@
       "stop-ios": { "program": "xcrun", "args": ["simctl", "shutdown", "{udid}"] },
       "boot-android": { "program": "/opt/homebrew/bin/android", "args": ["emulator", "start", "--headless", "{avd}"] },
       "stop-android": { "program": "/opt/homebrew/bin/android", "args": ["emulator", "stop", "{avd}"] },
-      "viewer-ios": { "program": "sh", "args": ["-c", "log=\"$HOME/$1\"; mkdir -p \"$(dirname \"$log\")\"; shift; exec node \"$HOME/$0\" \"$@\" >>\"$log\" 2>&1", "src/github.com/mataku/dotfiles/herdr-app/mods/simulators/viewer/viewer.js", "Library/Logs/nikol/simulators-viewer.log", "ios", "{device}", "{tty}"] },
-      "viewer-android": { "program": "sh", "args": ["-c", "log=\"$HOME/$1\"; mkdir -p \"$(dirname \"$log\")\"; shift; exec node \"$HOME/$0\" \"$@\" >>\"$log\" 2>&1", "src/github.com/mataku/dotfiles/herdr-app/mods/simulators/viewer/viewer.js", "Library/Logs/nikol/simulators-viewer.log", "android", "{device}", "{tty}"] }
+      "viewer-ios": { "program": "sh", "args": ["-c", "log=\"$HOME/$1\"; mkdir -p \"$(dirname \"$log\")\"; shift; exec node \"$HOME/$0\" \"$@\" >>\"$log\" 2>&1", "src/github.com/mataku/dotfiles/nikol/simulators-viewer/viewer.js", "Library/Logs/nikol/simulators-viewer.log", "ios", "{device}", "{tty}"] },
+      "viewer-android": { "program": "sh", "args": ["-c", "log=\"$HOME/$1\"; mkdir -p \"$(dirname \"$log\")\"; shift; exec node \"$HOME/$0\" \"$@\" >>\"$log\" 2>&1", "src/github.com/mataku/dotfiles/nikol/simulators-viewer/viewer.js", "Library/Logs/nikol/simulators-viewer.log", "android", "{device}", "{tty}"] }
     }
   }
 }
