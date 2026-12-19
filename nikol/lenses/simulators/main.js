@@ -122,7 +122,7 @@ export function stopCommand(device) {
 
 // The viewer commands in manifest.json run it through sh, since its path and its log are under the home folder, which only the shell knows; the values stay arguments, never shell text.
 // It writes to a log file, since nikol keeps a program's output only until it ends, and the viewer runs for as long as the screen shows.
-// Its path is the herdr mod's, which keeps the viewer and its node_modules; a copy inside this lens's folder would make nikol watch every file of node_modules.
+// It is kept in nikol/simulators-viewer, outside this lens's folder, since nikol would watch every file of its node_modules here.
 export function viewerCommand(device, tty) {
   const kind = targetOf(device);
   const id = kind === "android" ? device.serial : device?.id;

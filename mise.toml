@@ -112,9 +112,12 @@ location = "~/Pictures/screenshots"
 type = "png"
 
 [tasks.bootstrap]
-description = "Install the simulators mod viewer's npm packages exactly as its lockfile names them"
-dir = "{{config_root}}/herdr-app/mods/simulators/viewer"
-run = '"$HOME/.nodenv/shims/npm" ci --ignore-scripts --no-audit --no-fund'
+description = "Install the simulators viewers' npm packages exactly as their lockfiles name them"
+dir = "{{config_root}}"
+run = [
+  '"$HOME/.nodenv/shims/npm" ci --prefix herdr-app/mods/simulators/viewer --ignore-scripts --no-audit --no-fund',
+  '"$HOME/.nodenv/shims/npm" ci --prefix nikol/simulators-viewer --ignore-scripts --no-audit --no-fund',
+]
 
 [bootstrap.hooks]
 post-defaults = "killall Dock Finder SystemUIServer || true"
