@@ -2,6 +2,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "serve-sim": "0.1.49"
+    "serve-sim": "0.1.50"
   }
 }
