@@ -42,6 +42,7 @@ function line(tab, agent, depth, menu, session) {
     name: agent.name,
     app: agent.app,
     status: agent.status,
+    mark: agent.status,
     message: agent.message,
     since: agent.status === "working" ? null : agent.since ?? null,
     depth,
@@ -50,10 +51,21 @@ function line(tab, agent, depth, menu, session) {
   };
 }
 
+// A working line shows no mark while a line under it works, so that only the agents that do the work turn.
+// Only the mark goes, not the status: the order and the age follow the status, and a dot, which asks for the user, is never left out.
+function leaveMarkToThoseUnder(line) {
+  if (line.status === "working") line.mark = null;
+}
+
 // The agent and the agents it runs, such as subagents, one step further in. Only the tab's first agent carries the tab's session, since subagents share its plan.
+// It returns true when the agent or one it runs works.
 function linesOf(tab, agent, depth, menu, into, session = null) {
-  into.push(line(tab, agent, depth, menu, session));
-  for (const child of agent.children || []) linesOf(tab, child, depth + 1, [], into);
+  const own = line(tab, agent, depth, menu, session);
+  into.push(own);
+  let under = false;
+  for (const child of agent.children || []) under = linesOf(tab, child, depth + 1, [], into) || under;
+  if (under) leaveMarkToThoseUnder(own);
+  return under || agent.status === "working";
 }
 
 // A tab with no report still gets a line, named after the tab: a worker waiting at a trust or permission prompt is the one the user most needs to reach.
@@ -81,14 +93,17 @@ function groupsOf(state) {
       agentsOf(tab).forEach((agent, i) => {
         urgency = Math.min(urgency, urgencyOf(agent));
         const closeIdle = i === 0 && tab.idleWorkers > 0 ? [{ id: "closeIdle", label: "Close Idle Workers" }] : [];
+        const own = lines.length;
         linesOf(tab, agent, 0, closeIdle, lines, i === 0 ? tab.session ?? null : null);
         if (i > 0) return;
+        let under = false;
         for (const worker of workers) {
           agentsOf(worker).forEach((workerAgent, j) => {
             urgency = Math.min(urgency, urgencyOf(workerAgent));
-            linesOf(worker, workerAgent, 1, [{ id: "close", label: "Close" }], lines, j === 0 ? worker.session ?? null : null);
+            under = linesOf(worker, workerAgent, 1, [{ id: "close", label: "Close" }], lines, j === 0 ? worker.session ?? null : null) || under;
           });
         }
+        if (under) leaveMarkToThoseUnder(lines[own]);
       });
     }
     if (lines.length > 0) groups.push({ workspace, lines, urgency });
@@ -127,13 +142,30 @@ export function menuOf(line) {
   return line.menu;
 }
 
-function headingView() {
+const ORDERS = [
+  { id: "manual", label: "Manual" },
+  { id: "recent", label: "Last updated first" },
+];
+
+/** The orders the heading's menu offers, the one in use checked. */
+export function orderItems(state) {
+  return ORDERS.map((order) => ({ ...order, checked: order.id === (state.workspaceOrder ?? "manual") }));
+}
+
+// Left out in a Nikol that has no ui.menuButton yet, where calling it would fail the whole sidebar.
+function orderButton(state) {
+  if (!nikol.ui.menuButton) return [];
+  return [nikol.ui.menuButton("workspace.order", [nikol.ui.icon("sort", { size: 24, opacity: 0.8 })], { items: orderItems(state), tooltip: "Workspace order" })];
+}
+
+function headingView(state) {
   return nikol.ui.column([
     nikol.ui.spacer(GAP),
     nikol.ui.row(
       [
         nikol.ui.spacer(GAP),
         nikol.ui.text("Workspaces", { style: "label", maxLines: 1 }),
+        ...orderButton(state),
         nikol.ui.button("workspace.create", [nikol.ui.icon("plus", { size: 24, opacity: 0.8 })], { tooltip: "New workspace" }),
       ],
       { paddingX: GAP, paddingY: 4, align: "center" },
@@ -165,9 +197,14 @@ function workspaceView(workspace, nested) {
   });
 }
 
+/** The group workspaces are dragged in, or undefined in the recent order, which only typing and agents that stop change. */
+export function reorderGroup(state) {
+  return state.workspaceOrder === "recent" ? undefined : "workspaces";
+}
+
 /** A workspace's rows, which the user drags as one to put the workspaces in another order. */
-function reorderable(workspace, rows) {
-  return nikol.ui.column(rows, { id: `workspace:${workspace.id}`, reorder: "workspaces" });
+function reorderable(state, workspace, rows) {
+  return nikol.ui.column(rows, { id: `workspace:${workspace.id}`, reorder: reorderGroup(state) });
 }
 
 /** The arguments of workspace.move for a "reorder" event: the workspace dragged, and the one it now sits before, or null at the end. */
@@ -253,7 +290,7 @@ function agentView(line, index) {
     nikol.ui.agentIcon(line.app),
     nikol.ui.column(text),
     ...(line.since === null ? [] : [nikol.ui.age(line.since)]),
-    markView(line.status),
+    markView(line.mark),
   ];
   const plan = line.session === null ? undefined : plans.get(line.session)?.plan;
   const row = nikol.ui.row(parts, { gap: GAP, paddingX: 12, align: "center" });
@@ -275,7 +312,7 @@ function listView(children, top, bottom) {
 
 function splitView(state, agents) {
   return nikol.ui.column([
-    nikol.ui.column([headingView(), listView(state.workspaces.map((workspace) => reorderable(workspace, [workspaceView(workspace, false)])), 4, 4)], { grow: 1 }),
+    nikol.ui.column([headingView(state), listView(state.workspaces.map((workspace) => reorderable(state, workspace, [workspaceView(workspace, false)])), 4, 4)], { grow: 1 }),
     nikol.ui.column(
       [
         nikol.ui.column([nikol.ui.divider()], { paddingX: 12 }),
@@ -300,9 +337,9 @@ function nestedView(state, agents) {
     else groups[groups.length - 1].rows.push(agentView(line, i));
   });
   return nikol.ui.column([
-    headingView(),
+    headingView(state),
     listView(
-      groups.map((group) => reorderable(group.workspace, group.rows)),
+      groups.map((group) => reorderable(state, group.workspace, group.rows)),
       4,
       GAP,
     ),
@@ -401,6 +438,7 @@ nikol.register({
       else if (payload.id.startsWith("workspace:") || payload.id.startsWith("group:")) nikol.run("workspace.select", { id: idOf(payload.id) });
     }
     if (name === "menu") {
+      if (payload.id === "workspace.order") nikol.run("settings.workspaceOrder.set", { order: payload.item });
       if (payload.id.startsWith("workspace:") && payload.item === "rename") renaming = idOf(payload.id);
       if (payload.id.startsWith("workspace:") && payload.item === "close") nikol.run("workspace.close", { id: idOf(payload.id) });
       if (payload.id.startsWith("tab:") && payload.item === "close") nikol.run("tab.close", { id: idOf(payload.id) });
