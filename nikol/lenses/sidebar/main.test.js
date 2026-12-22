@@ -5,7 +5,7 @@ const registered = [];
 const files = {};
 const ui = new Proxy({}, { get: (_, type) => (...args) => ({ type, args }) });
 globalThis.nikol = { register: (lens) => registered.push(lens), ui, readTextFile: (path) => files[path] ?? null, watchFolder: () => {}, run: () => {} };
-const { agentLines, nestedLines, menuOf, workspaceLook, workspaceMove, readPlans, stepColor } = await import("./main.js");
+const { agentLines, nestedLines, menuOf, workspaceLook, workspaceMove, readPlans, stepColor, orderItems, reorderGroup } = await import("./main.js");
 
 const agent = (name, status, children = []) => ({ app: "claude-code", name, status, unread: false, message: "", since: 1000, children });
 const tab = (id, name, agents = [], extra = {}) => ({ id, name, directory: `/src/${name}`, active: false, agents, session: null, shown: false, startedBy: null, idleWorkers: 0, app: null, ...extra });
@@ -60,6 +60,71 @@ test("a shown line joins the shown lines next to it, and a group heading breaks 
 test("a line stopped for a minute or more shows since when, and a working one does not", () => {
   const since = agentLines(state).filter((line) => !line.group).map((line) => line.since);
   assert.deepEqual(since, [1000, null, null, 1000, null]);
+});
+
+const marksOf = (tabs) => {
+  const lines = agentLines({ workspaces: [{ id: 1, name: "nikol", active: true, tabs }] });
+  return lines.filter((line) => !line.group).map((line) => [line.name, line.mark]);
+};
+
+test("an agent working on its own turns", () => {
+  assert.deepEqual(marksOf([tab(1, "Claude Code", [agent("Fix", "working")])]), [["Fix", "working"]]);
+  assert.deepEqual(marksOf([tab(1, "Claude Code", [agent("Fix", "working", [agent("Explore", "done")])])]), [
+    ["Fix", "working"],
+    ["Explore", "done"],
+  ]);
+});
+
+test("a working agent leaves its mark out while an agent it runs works, however far in", () => {
+  const tabs = [tab(1, "Claude Code", [agent("Fix", "working", [agent("Plan", "working", [agent("Explore", "working")]), agent("Review", "working")])])];
+  assert.deepEqual(marksOf(tabs), [
+    ["Fix", null],
+    ["Plan", null],
+    ["Explore", "working"],
+    ["Review", "working"],
+  ]);
+});
+
+test("a working agent leaves its mark out while a worker it started works, or an agent that worker runs", () => {
+  const tabs = [
+    tab(1, "Claude Code", [agent("Orchestrate", "working")]),
+    tab(2, "Codex", [agent("Implement", "working", [agent("Explore", "working")])], { startedBy: 1 }),
+  ];
+  assert.deepEqual(marksOf(tabs), [
+    ["Orchestrate", null],
+    ["Implement", null],
+    ["Explore", "working"],
+  ]);
+});
+
+test("a working agent keeps its mark over workers that do not work", () => {
+  const tabs = [
+    tab(1, "Claude Code", [agent("Orchestrate", "working")]),
+    tab(2, "Codex", [agent("Review", "done")], { startedBy: 1 }),
+    tab(3, "Codex", [], { startedBy: 1, app: "codex" }),
+  ];
+  assert.deepEqual(marksOf(tabs), [
+    ["Orchestrate", "working"],
+    ["Review", "done"],
+    ["Codex", "idle"],
+  ]);
+});
+
+// A dot asks for the user, which a working agent further in must not hide.
+test("an agent that does not work keeps its mark over one that does", () => {
+  for (const status of ["blocked", "error", "done", "idle"]) {
+    const tabs = [tab(1, "Claude Code", [agent("Asks", status, [agent("Explore", "working")])]), tab(2, "Codex", [agent("Implement", "working")], { startedBy: 1 })];
+    assert.deepEqual(marksOf(tabs), [
+      ["Asks", status],
+      ["Explore", "working"],
+      ["Implement", "working"],
+    ]);
+  }
+});
+
+test("a line whose mark is left out keeps its status, and shows no age", () => {
+  const line = agentLines(state).find((line) => line.name === "Fix the build");
+  assert.deepEqual([line.status, line.mark, line.since], ["working", null, null]);
 });
 
 test("nested, every workspace is followed by its own agents", () => {
@@ -161,4 +226,17 @@ test("a changed plan file shows once the folder reports it", () => {
 
 test("only the steps in progress or blocked keep the full text colour", () => {
   assert.deepEqual(["pending", "in_progress", "blocked", "done"].map(stepColor), ["dim", "fg", "fg", "dim"]);
+});
+
+test("the heading's menu offers both orders and checks the one in use", () => {
+  const checked = (state) => orderItems(state).filter((item) => item.checked).map((item) => item.id);
+  assert.deepEqual(orderItems({ workspaceOrder: "recent" }).map((item) => item.id), ["manual", "recent"]);
+  assert.deepEqual(checked({ workspaceOrder: "manual" }), ["manual"]);
+  assert.deepEqual(checked({ workspaceOrder: "recent" }), ["recent"]);
+  assert.deepEqual(checked({}), ["manual"]);
+});
+
+test("workspaces are dragged only in the manual order", () => {
+  assert.equal(reorderGroup({ workspaceOrder: "manual" }), "workspaces");
+  assert.equal(reorderGroup({ workspaceOrder: "recent" }), undefined);
 });
