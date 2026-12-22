@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 const lens = await import("./main.js");
-const viewerIds = await import(`${process.env.HOME}/src/github.com/mataku/dotfiles/herdr-app/mods/simulators/viewer/ids.js`);
+const viewerIds = await import("../../simulators-viewer/ids.js");
 const { bootCommand, createSimulators, displayName, failureOf, groupDevices, isOpen, parseEmulators, parseSimulators, readFolds, rowsOf, stopCommand, viewerCommand } = lens;
 
-// The viewer is shared with the herdr mod and checks the same ids, so these cases hold both sides to the same answers.
+// The lens cannot import the viewer's modules (nikol loads a module only from inside the lens's folder), so both sides carry the id checks and these cases hold them to the same answers.
 for (const [side, ids] of [["lens", lens], ["viewer", viewerIds]]) {
   test(`${side}: accepts simulator UDIDs only in their exact form`, () => {
     assert.equal(ids.isUdid("71E66660-C8B7-447B-AF87-531431BF3F50"), true);

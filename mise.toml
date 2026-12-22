@@ -5,7 +5,6 @@ min_version = "2026.9.5"
 "~/.config/nvim/lua" = "nvim/lua"
 "~/.config/wezterm/wezterm.lua" = "wezterm/wezterm.lua"
 "~/.config/ghostty/config" = "ghostty/config"
-"~/.config/herdr/config.toml" = "herdr/config.toml"
 "~/.config/herdr-core/templates" = "herdr-core/templates"
 "~/.config/herdr-core/roles" = "herdr-core/roles"
 "~/.config/herdr-app/settings.json" = "herdr-app/settings.json"
@@ -39,9 +38,11 @@ min_version = "2026.9.5"
 "~/.config/nikol/lenses/inbox" = "nikol/lenses/inbox"
 "~/.config/nikol/lenses/simulators" = "nikol/lenses/simulators"
 "~/.config/nikol/lenses/session-history" = "nikol/lenses/session-history"
+"~/.config/nikol/lenses/workspace-jump" = "nikol/lenses/workspace-jump"
 "~/.config/nikol/lenses/markdown" = "nikol/lenses/markdown"
 "~/.config/nikol/lenses/sidebar" = "nikol/lenses/sidebar"
 "~/.config/nikol/lenses/header" = "nikol/lenses/header"
+"~/.config/nikol/lenses/footer" = "nikol/lenses/footer"
 "~/.config/rex/init.lua" = "rex/init.lua"
 "~/Library/Application Support/lazygit/config.yml" = "lazygit/config.yml"
 "~/Library/Application Support/rtk/config.toml" = "rtk/config.toml"
@@ -116,9 +117,12 @@ type = "png"
 "Workspace.terminalCursorBlinkUsesCustomInterval" = false
 
 [tasks.bootstrap]
-description = "Install the simulators mod viewer's npm packages exactly as its lockfile names them"
-dir = "{{config_root}}/herdr-app/mods/simulators/viewer"
-run = '"$HOME/.nodenv/shims/npm" ci --ignore-scripts --no-audit --no-fund'
+description = "Install the simulators viewers' npm packages exactly as their lockfiles name them"
+dir = "{{config_root}}"
+run = [
+  '"$HOME/.nodenv/shims/npm" ci --prefix herdr-app/mods/simulators/viewer --ignore-scripts --no-audit --no-fund',
+  '"$HOME/.nodenv/shims/npm" ci --prefix nikol/simulators-viewer --ignore-scripts --no-audit --no-fund',
+]
 
 [bootstrap.hooks]
 post-defaults = "killall Dock Finder SystemUIServer || true"

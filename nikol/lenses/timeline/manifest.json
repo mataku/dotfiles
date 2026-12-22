@@ -1,1 +1,1 @@
-{ "name": "Timeline", "slot": "right" }
+{ "name": "Timeline", "slot": "right", "enabled": false }

@@ -50,3 +50,4 @@ tmux-client-*.log
 /herdr-app/mods/*/gpui-kit.d.ts
 /herdr-app/mods/*/jsconfig.json
 /herdr-app/mods/simulators/viewer/node_modules
+/nikol/simulators-viewer/node_modules

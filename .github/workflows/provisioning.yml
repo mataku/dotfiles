@@ -68,7 +68,7 @@ jobs:
 
     - name: Verify key packages are installed
       run: |
-        for bin in bat fzf rg git zsh fish nvim herdr; do
+        for bin in bat fzf rg git zsh fish nvim; do
           test -x "/opt/homebrew/bin/$bin" || { echo "::error::$bin is missing"; exit 1; }
         done
         ~/.nodenv/shims/node --version || { echo "::error::nodenv has no Node.js"; exit 1; }
@@ -99,15 +99,14 @@ jobs:
       run: |
         /opt/homebrew/bin/nvim --headless "+qa" 2>&1
 
-    - name: Verify herdr initialization
-      run: |
-        /opt/homebrew/bin/herdr --version
-
     - name: Install herdr.app for config verification
       run: curl -fsSL https://releases.herdr.dev/app/install.sh | sh
 
     - name: Verify herdr.app config
       run: bash ~/src/github.com/mataku/dotfiles/scripts/ci/verify-herdr-app.sh
+
+    - name: Verify the nikol simulators viewer's packages
+      run: test -f ~/src/github.com/mataku/dotfiles/nikol/simulators-viewer/node_modules/serve-sim/package.json || { echo "::error::the bootstrap task did not install serve-sim for nikol"; exit 1; }
 
     - name: Install wezterm for config verification
       env:
