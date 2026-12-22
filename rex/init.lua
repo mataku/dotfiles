@@ -1,0 +1,18 @@
+rex.bind("ctrl+q>shift+\\", "pane.split", { direction = "right" })
+rex.bind("ctrl+q>x", "client.tab.close")
+rex.bind("ctrl+q>shift+x", "pane.close")
+rex.bind("ctrl+q>ctrl+q", "pane.send_key", { key = "ctrl+q" })
+
+rex.bind("cmd+left", "client.tab.previous")
+rex.bind("cmd+right", "client.tab.next")
+rex.bind("ctrl+shift+[", "client.tab.move", { direction = "backward" })
+rex.bind("ctrl+shift+]", "client.tab.move", { direction = "forward" })
+
+rex.bind("ctrl+2", "pane.send_key", { key = "ctrl+shift+2" })
+rex.bind("ctrl+3", "pane.send_key", { key = "esc" })
+rex.bind("ctrl+4", "pane.send_key", { key = "ctrl+\\" })
+rex.bind("ctrl+5", "pane.send_key", { key = "ctrl+]" })
+rex.bind("ctrl+6", "pane.send_key", { key = "ctrl+shift+6" })
+rex.bind("ctrl+7", "pane.send_key", { key = "ctrl+shift+-" })
+rex.bind("ctrl+8", "pane.send_key", { key = "backspace" })
+rex.bind("ctrl+-", "pane.send_key", { key = "ctrl+shift+-" })
