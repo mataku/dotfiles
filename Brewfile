@@ -54,8 +54,6 @@ brew "jq"
 brew "ktlint"
 # Kubernetes command-line interface
 brew "kubernetes-cli"
-# Simple terminal UI for git commands
-brew "lazygit"
 # Graphical front-end for GCC's coverage testing tool (gcov)
 brew "lcov"
 # Pager program similar to more
@@ -106,8 +104,6 @@ brew "rustup"
 brew "source-highlight"
 # Tool to enforce Swift style and conventions
 brew "swiftlint"
-# Text interface for Git repositories
-brew "tig"
 # Display directories as trees (with optional color/HTML output)
 brew "tree"
 # Parser generator tool

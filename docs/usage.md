@@ -74,8 +74,6 @@ Every config file is a symlink into this repository, so edit the file in the rep
 | WezTerm | `wezterm/wezterm.lua` |
 | Ghostty | `ghostty/config` |
 | Herdr | `herdr-app/settings.json`, `herdr-app/keys.json`, `herdr-app/mods/` |
-| Lazygit | `lazygit/config.yml` |
-| Tig | `tig/tigrc` |
 | Ripgrep | `ripgrep/ripgreprc` |
 | Ruby (IRB/Gem) | `ruby/irbrc`, `ruby/gemrc` |
 

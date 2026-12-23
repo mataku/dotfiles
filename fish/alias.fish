@@ -1,5 +1,4 @@
 alias g git
-alias t tig
 alias v nvim
 
 if string match -q 'Darwin' (uname)

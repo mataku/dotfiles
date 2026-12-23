@@ -1,5 +1,4 @@
 alias g='git'
-alias t='tig'
 alias v='nvim'
 alias ls='lsd -a'
 alias bx='bundle exec'
