@@ -5,7 +5,7 @@ const registered = [];
 const files = {};
 const ui = new Proxy({}, { get: (_, type) => (...args) => ({ type, args }) });
 globalThis.nikol = { register: (lens) => registered.push(lens), ui, readTextFile: (path) => files[path] ?? null, watchFolder: () => {}, run: () => {} };
-const { agentLines, nestedLines, menuOf, workspaceLook, workspaceMove, readPlans, stepColor, orderItems, reorderGroup } = await import("./main.js");
+const { agentLines, nestedLines, menuOf, workspaceLook, workspaceMove, readPlans, stepColor, orderItems, reorderGroup, sectionsOf, workspaceMenu, moveOf } = await import("./main.js");
 
 const agent = (name, status, children = []) => ({ app: "claude-code", name, status, unread: false, message: "", since: 1000, children });
 const tab = (id, name, agents = [], extra = {}) => ({ id, name, directory: `/src/${name}`, active: false, agents, session: null, shown: false, startedBy: null, idleWorkers: 0, app: null, ...extra });
@@ -271,4 +271,14 @@ test("the heading's menu offers both orders and checks the one in use", () => {
 test("workspaces are dragged only in the manual order", () => {
   assert.equal(reorderGroup({ workspaceOrder: "manual" }), "workspaces");
   assert.equal(reorderGroup({ workspaceOrder: "recent" }), undefined);
+});
+
+test("open projects have a section of their own, and a Nikol without projects lists the workspaces alone", () => {
+  const project = "a".repeat(32);
+  const workspaces = [{ id: 9, name: "Ruby 4.1", project, tabs: [] }, { id: 1, name: "nikol", project: null, tabs: [] }];
+  const names = (state) => sectionsOf(state).map((section) => [section.id, section.workspaces.map((workspace) => workspace.name)]);
+  assert.deepEqual(names({ workspaces, sidebar: { sections: ["projects", "workspaces"] } }), [["projects", ["Ruby 4.1"]], ["workspaces", ["nikol"]]]);
+  assert.deepEqual(names({ workspaces: [{ id: 1, name: "nikol", tabs: [] }], sidebar: { layout: "nested" } }), [["workspaces", ["nikol"]]]);
+  assert.deepEqual(workspaceMenu(workspaces[0]).map((item) => item.id), [`edit:${project}`, "close"]);
+  assert.deepEqual(moveOf({ id: "section:projects", before: null }), ["sidebar.section.move", { id: "projects", before: null }]);
 });
