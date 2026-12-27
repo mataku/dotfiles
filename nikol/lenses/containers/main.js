@@ -1,3 +1,5 @@
+/// <reference path="../nikol.d.ts" />
+// @ts-check
 const POLL_MS = 30_000;
 const READ_TIMEOUT_MS = 15_000;
 const ACTION_TIMEOUT_MS = 60_000;
@@ -121,189 +123,182 @@ export function clockOf(time) {
   return [at.getHours(), at.getMinutes(), at.getSeconds()].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
-export function createContainers(nikol) {
-  const { ui } = nikol;
-  const model = {
-    containers: [],
-    failure: null,
-    loadedAt: null,
-    loading: false,
-    reloadWanted: false,
-    cursor: null,
-    busy: new Map(),
-    errors: new Map(),
-    poll: 0,
-  };
-  let tree = null;
+const { ui } = nikol;
+const model = {
+  containers: [],
+  failure: null,
+  loadedAt: null,
+  loading: false,
+  reloadWanted: false,
+  cursor: null,
+  busy: new Map(),
+  errors: new Map(),
+  poll: 0,
+};
+let tree = null;
 
-  const rows = () => rowsOf(groupContainers(model.containers));
-  const ids = () => rows().filter((row) => row.container).map((row) => row.container.id);
+const rows = () => rowsOf(groupContainers(model.containers));
+const ids = () => rows().filter((row) => row.container).map((row) => row.container.id);
 
-  function read() {
-    model.reloadWanted = false;
-    model.loading = true;
-    nikol.exec("ps", undefined, { timeout: READ_TIMEOUT_MS });
-  }
-
-  function finishRead() {
-    model.loading = false;
-    if (model.reloadWanted) return read();
-    model.poll++;
-    nikol.timer.after(POLL_MS, `poll:${model.poll}`);
-  }
-
-  function requestReload() {
-    if (model.loading) model.reloadWanted = true;
-    else read();
-  }
-
-  function listed(result) {
-    model.failure = failureOf(result);
-    if (model.failure !== null) {
-      model.containers = [];
-      return finishRead();
-    }
-    const previous = new Map(model.containers.map((container) => [container.id, container]));
-    const containers = parseContainers(result.stdout);
-    model.containers = containers.map((container) => {
-      const before = previous.get(container.id);
-      return container.active && before?.active ? { ...container, cpu: before.cpu, memory: before.memory } : container;
-    });
-    model.loadedAt = Date.now();
-    for (const id of model.errors.keys()) if (!containers.some((container) => container.id === id)) model.errors.delete(id);
-    if (!containers.some((container) => container.id === model.cursor)) model.cursor = ids()[0] ?? null;
-    if (!containers.some((container) => container.active)) return finishRead();
-    nikol.exec("stats", undefined, { timeout: READ_TIMEOUT_MS });
-  }
-
-  function measured(result) {
-    if (failureOf(result) === null) model.containers = mergeStats(model.containers, parseStats(result.stdout));
-    finishRead();
-  }
-
-  function perform(id) {
-    const container = model.containers.find((candidate) => candidate.id === id);
-    if (!container || model.busy.has(id)) return;
-    const action = actionOf(container);
-    model.busy.set(id, action.busy);
-    model.errors.delete(id);
-    nikol.exec(action.command, { id }, { timeout: ACTION_TIMEOUT_MS });
-  }
-
-  function acted(id, result) {
-    model.busy.delete(id);
-    const failure = failureOf(result);
-    if (failure !== null) model.errors.set(id, failure);
-    requestReload();
-  }
-
-  function onKey({ key, cmd, alt, ctrl }) {
-    if (cmd || alt || ctrl) return;
-    if (key === "down") model.cursor = stepCursor(ids(), model.cursor, 1);
-    else if (key === "up") model.cursor = stepCursor(ids(), model.cursor, -1);
-    else if (key === "enter") perform(model.cursor);
-    else if (key === "r") requestReload();
-  }
-
-  function onClick(id) {
-    if (id === "reload") requestReload();
-    else if (id.startsWith("act:")) perform(id.slice(4));
-    else if (id.startsWith("row:")) model.cursor = id.slice(4);
-  }
-
-  function rowView(container) {
-    const busy = model.busy.get(container.id);
-    const error = model.errors.get(container.id);
-    const action = actionOf(container);
-    const column = (width, text, options = {}) => ui.text(text ?? "", { width, maxLines: 1, style: "dim", ...options });
-    const cells = error
-      ? [ui.text(error, { width: 618, maxLines: 1, color: "status.blocked" })]
-      : [
-          column(150, container.image),
-          column(190, busy ? `${busy}…` : container.status),
-          column(52, container.cpu, { align: "end" }),
-          column(64, container.memory, { align: "end" }),
-          column(130, container.ports),
-        ];
-    const control = busy
-      ? ui.row([ui.spinner({ size: 12 })], { padding: 4 })
-      : ui.button(`act:${container.id}`, [ui.row([ui.icon(container.active ? "stop" : "play", { size: 11, color: "dim" })], { padding: 4 })], { tooltip: action.label });
-    return ui.button(
-      `row:${container.id}`,
-      [
-        ui.row(
-          [
-            ui.dot(container.active ? "status.inProgress" : "status.pending", { size: 7 }),
-            ui.text(container.name, { maxLines: 1, color: container.active ? "fg" : "dim" }),
-            ...cells,
-            control,
-          ],
-          { height: ROW_HEIGHT, gap: 8, paddingX: 16 },
-        ),
-      ],
-      { selected: container.id === model.cursor },
-    );
-  }
-
-  function groupView(group) {
-    const running = group.containers.filter((container) => container.active).length;
-    return ui.row(
-      [
-        ui.text(group.title, { style: "label", maxLines: 1 }),
-        ui.text(running > 0 ? `${running} running · ${group.containers.length}` : String(group.containers.length), { style: "dim", grow: false }),
-      ],
-      { height: GROUP_HEIGHT, gap: 8, paddingX: 16 },
-    );
-  }
-
-  function view() {
-    const status = model.failure !== null ? "" : model.loadedAt === null ? "Loading…" : `${summaryOf(model.containers)} · Updated ${clockOf(model.loadedAt)}`;
-    const list = model.failure !== null ? [] : rows();
-    const header = ui.row(
-      [
-        ui.text("Containers", { style: "heading", maxLines: 1 }),
-        ui.text(status, { style: "dim", grow: false }),
-        ui.button("reload", [ui.row([model.loading ? ui.spinner({ size: 14, color: "dim" }) : ui.icon("reload", { size: 14, color: "dim" })], { padding: 4 })], { tooltip: "Reload" }),
-      ],
-      { height: 36, gap: 8, paddingX: 16, paddingRight: 12 },
-    );
-    const body = [];
-    const message = (text, options) => ui.row([ui.text(text, { maxLines: 1, ...options })], { paddingX: 16 });
-    if (model.failure !== null) body.push(message(model.failure, { color: "status.blocked" }));
-    else if (list.length === 0) body.push(message(model.loadedAt === null ? "Looking for containers…" : "No containers", { style: "dim" }));
-    else body.push(ui.scroll(list.map((row) => (row.container ? rowView(row.container) : groupView(row.group))), { gap: 1, reveal: model.cursor === null ? undefined : `row:${model.cursor}` }));
-    const hints = ui.row(["↑↓  select", "⏎  start / stop", "r  refresh", "esc  close"].map((hint) => ui.text(hint, { style: "dim", grow: false })), { height: 28, gap: 16, paddingX: 16 });
-    return ui.column([header, ui.divider(), ui.spacer(4), ...body, ui.spacer(4), ui.divider(), hints], { padding: 4 });
-  }
-
-  const redraw = () => {
-    tree = view();
-  };
-
-  return {
-    model,
-    start() {
-      read();
-      redraw();
-    },
-    event(name, payload) {
-      if (name === "exec") {
-        if (payload.command === "ps") listed(payload);
-        else if (payload.command === "stats") measured(payload);
-        else if (payload.command === "start" || payload.command === "stop") acted(payload.params.id, payload);
-      } else if (name === "timer") {
-        if (payload.id === `poll:${model.poll}` && !model.loading) read();
-      } else if (name === "key") {
-        onKey(payload);
-      } else if (name === "click") {
-        onClick(payload.id);
-      }
-      redraw();
-    },
-    render() {
-      return tree;
-    },
-  };
+function read() {
+  model.reloadWanted = false;
+  model.loading = true;
+  nikol.exec("ps", undefined, { timeout: READ_TIMEOUT_MS });
 }
 
-if (globalThis.nikol?.exec) globalThis.nikol.register(createContainers(globalThis.nikol));
+function finishRead() {
+  model.loading = false;
+  if (model.reloadWanted) return read();
+  model.poll++;
+  nikol.timer.after(POLL_MS, `poll:${model.poll}`);
+}
+
+function reload() {
+  if (model.loading) model.reloadWanted = true;
+  else read();
+}
+
+function listed(result) {
+  model.failure = failureOf(result);
+  if (model.failure !== null) {
+    model.containers = [];
+    return finishRead();
+  }
+  const previous = new Map(model.containers.map((container) => [container.id, container]));
+  const containers = parseContainers(result.stdout);
+  model.containers = containers.map((container) => {
+    const before = previous.get(container.id);
+    return container.active && before?.active ? { ...container, cpu: before.cpu, memory: before.memory } : container;
+  });
+  model.loadedAt = Date.now();
+  for (const id of model.errors.keys()) if (!containers.some((container) => container.id === id)) model.errors.delete(id);
+  if (!containers.some((container) => container.id === model.cursor)) model.cursor = ids()[0] ?? null;
+  if (!containers.some((container) => container.active)) return finishRead();
+  nikol.exec("stats", undefined, { timeout: READ_TIMEOUT_MS });
+}
+
+function measured(result) {
+  if (failureOf(result) === null) model.containers = mergeStats(model.containers, parseStats(result.stdout));
+  finishRead();
+}
+
+function perform(id) {
+  const container = model.containers.find((candidate) => candidate.id === id);
+  if (!container || model.busy.has(id)) return;
+  const action = actionOf(container);
+  model.busy.set(id, action.busy);
+  model.errors.delete(id);
+  nikol.exec(action.command, { id }, { timeout: ACTION_TIMEOUT_MS });
+}
+
+function acted(id, result) {
+  model.busy.delete(id);
+  const failure = failureOf(result);
+  if (failure !== null) model.errors.set(id, failure);
+  reload();
+}
+
+function onKey({ key, cmd, alt, ctrl }) {
+  if (cmd || alt || ctrl) return;
+  if (key === "down") model.cursor = stepCursor(ids(), model.cursor, 1);
+  else if (key === "up") model.cursor = stepCursor(ids(), model.cursor, -1);
+  else if (key === "enter") perform(model.cursor);
+  else if (key === "r") reload();
+}
+
+const redrawAfter = (action) => (payload) => {
+  action(payload);
+  tree = view();
+};
+
+function rowView(container) {
+  const busy = model.busy.get(container.id);
+  const error = model.errors.get(container.id);
+  const action = actionOf(container);
+  const column = (width, text, options = {}) => ui.text(text ?? "", { width, maxLines: 1, style: "dim", ...options });
+  const cells = error
+    ? [ui.text(error, { width: 618, maxLines: 1, color: "status.blocked" })]
+    : [
+        column(150, container.image),
+        column(190, busy ? `${busy}…` : container.status),
+        column(52, container.cpu, { align: "end" }),
+        column(64, container.memory, { align: "end" }),
+        column(130, container.ports),
+      ];
+  const control = busy
+    ? ui.row([ui.spinner({ size: 12 })], { padding: 4 })
+    : ui.button(`act:${container.id}`, [ui.row([ui.icon(container.active ? "stop" : "play", { size: 11, color: "dim" })], { padding: 4 })], { tooltip: action.label, onClick: redrawAfter(() => perform(container.id)) });
+  return ui.button(
+    `row:${container.id}`,
+    [
+      ui.row(
+        [
+          ui.dot(container.active ? "status.inProgress" : "status.pending", { size: 7 }),
+          ui.text(container.name, { maxLines: 1, color: container.active ? "fg" : "dim" }),
+          ...cells,
+          control,
+        ],
+        { height: ROW_HEIGHT, gap: 8, paddingX: 16 },
+      ),
+    ],
+    {
+      selected: container.id === model.cursor,
+      onClick: redrawAfter(() => {
+        model.cursor = container.id;
+      }),
+    },
+  );
+}
+
+function groupView(group) {
+  const running = group.containers.filter((container) => container.active).length;
+  return ui.row(
+    [
+      ui.text(group.title, { style: "label", maxLines: 1 }),
+      ui.text(running > 0 ? `${running} running · ${group.containers.length}` : String(group.containers.length), { style: "dim", grow: false }),
+    ],
+    { height: GROUP_HEIGHT, gap: 8, paddingX: 16 },
+  );
+}
+
+function view() {
+  const status = model.failure !== null ? "" : model.loadedAt === null ? "Loading…" : `${summaryOf(model.containers)} · Updated ${clockOf(model.loadedAt)}`;
+  const list = model.failure !== null ? [] : rows();
+  const header = ui.row(
+    [
+      ui.text("Containers", { style: "heading", maxLines: 1 }),
+      ui.text(status, { style: "dim", grow: false }),
+      ui.button("reload", [ui.row([model.loading ? ui.spinner({ size: 14, color: "dim" }) : ui.icon("reload", { size: 14, color: "dim" })], { padding: 4 })], { tooltip: "Reload", onClick: redrawAfter(reload) }),
+    ],
+    { height: 36, gap: 8, paddingX: 16, paddingRight: 12 },
+  );
+  const body = [];
+  const message = (text, options) => ui.row([ui.text(text, { maxLines: 1, ...options })], { paddingX: 16 });
+  if (model.failure !== null) body.push(message(model.failure, { color: "status.blocked" }));
+  else if (list.length === 0) body.push(message(model.loadedAt === null ? "Looking for containers…" : "No containers", { style: "dim" }));
+  else body.push(ui.scroll(list.map((row) => (row.container ? rowView(row.container) : groupView(row.group))), { gap: 1, reveal: model.cursor === null ? undefined : `row:${model.cursor}` }));
+  const hints = ui.row(["↑↓  select", "⏎  start / stop", "r  refresh", "esc  close"].map((hint) => ui.text(hint, { style: "dim", grow: false })), { height: 28, gap: 16, paddingX: 16 });
+  return ui.column([header, ui.divider(), ui.spacer(4), ...body, ui.spacer(4), ui.divider(), hints], { padding: 4 });
+}
+
+nikol.register({
+  start() {
+    read();
+    tree = view();
+  },
+  event(name, payload) {
+    if (name === "exec") {
+      if (payload.command === "ps") listed(payload);
+      else if (payload.command === "stats") measured(payload);
+      else if (payload.command === "start" || payload.command === "stop") acted(payload.params.id, payload);
+    } else if (name === "timer") {
+      if (payload.id === `poll:${model.poll}` && !model.loading) read();
+    } else if (name === "key") {
+      onKey(payload);
+    }
+    tree = view();
+  },
+  render() {
+    return tree;
+  },
+});

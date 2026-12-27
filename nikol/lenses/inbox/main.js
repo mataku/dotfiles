@@ -1,3 +1,5 @@
+/// <reference path="../nikol.d.ts" />
+// @ts-check
 const MAX_TEXT = 300;
 const WEB_URL = /^https?:\/\/[^\s]+$/;
 
@@ -192,229 +194,218 @@ const twoDigits = (value) => String(value).padStart(2, "0");
 export const clockOf = (at) => `${twoDigits(new Date(at).getHours())}:${twoDigits(new Date(at).getMinutes())}`;
 const labelOf = (source) => SOURCES.find((entry) => entry.id === source)?.label ?? source;
 
-export function createInbox(nikol, now = () => Date.now()) {
-  const { ui } = nikol;
-  const model = {
-    enabled: false,
-    state: readState(null),
-    done: {},
-    offline: false,
-    loading: false,
-    reloadAgain: false,
-    results: [],
-    unsent: [],
-    sending: null,
-    poll: 0,
-  };
-  let tree = null;
-  let badge;
-  let dockCount;
+const { ui } = nikol;
+const model = {
+  enabled: false,
+  state: readState(null),
+  done: {},
+  offline: false,
+  loading: false,
+  reloadAgain: false,
+  results: [],
+  unsent: [],
+  sending: null,
+  poll: 0,
+};
+let tree = null;
+let badge;
+let dockCount;
 
-  const waiting = () => pending(model.state.items, model.done);
+const waiting = () => pending(model.state.items, model.done);
 
-  function save(file, value) {
-    nikol.data.write(file, JSON.stringify(value));
-  }
-
-  function showBadge() {
-    const count = model.enabled ? waiting().length : 0;
-    const shown = count > 0;
-    if (shown !== badge) {
-      badge = shown;
-      nikol.button.badge(shown);
-    }
-    if (count !== dockCount) {
-      dockCount = count;
-      nikol.dock.badge(count);
-    }
-  }
-
-  function schedule() {
-    model.poll++;
-    if (model.enabled) nikol.timer.after(POLL_MS, `poll:${model.poll}`);
-  }
-
-  function reload() {
-    if (!model.enabled) return;
-    if (model.loading) {
-      model.reloadAgain = true;
-      return;
-    }
-    model.loading = true;
-    nikol.exec("network", undefined, { timeout: NETWORK_TIMEOUT_MS });
-  }
-
-  function checked(ended) {
-    model.offline = !isOnline(ended);
-    if (model.offline) {
-      finish();
-      return;
-    }
-    model.results = [];
-    SOURCES.forEach((source) => nikol.exec(source.command, undefined, { timeout: LOAD_TIMEOUT_MS }));
-  }
-
-  function loaded(command, ended) {
-    const source = SOURCES.find((entry) => entry.command === command);
-    if (!source) return;
-    model.results.push(resultOf(source, ended));
-    if (model.results.length < SOURCES.length) return;
-    model.state = mergeResults(model.state, model.results, now());
-    save(STATE_FILE, model.state);
-    // Why only after every source loaded: a failed load keeps its old items, and pruning against a partial list would bring finished items back on the next success.
-    if (model.results.every((result) => Array.isArray(result.items))) {
-      const kept = pruneDone(model.done, model.state.items);
-      if (Object.keys(kept).length !== Object.keys(model.done).length) {
-        model.done = kept;
-        save(DONE_FILE, kept);
-      }
-    }
-    finish();
-  }
-
-  function finish() {
-    model.loading = false;
-    if (model.reloadAgain) {
-      model.reloadAgain = false;
-      reload();
-      return;
-    }
-    schedule();
-  }
-
-  function switchTo(isOn) {
-    if (isOn === model.enabled) return;
-    model.enabled = isOn;
-    save(SETTINGS_FILE, { enabled: isOn });
-    if (isOn) reload();
-    else model.poll++;
-  }
-
-  function markDone(key) {
-    const item = model.state.items.find((candidate) => keyOf(candidate) === key);
-    if (!item) return;
-    model.done = { ...model.done, [key]: item.updatedAt };
-    save(DONE_FILE, model.done);
-    const source = SOURCES.find((entry) => entry.id === item.source);
-    if (!source?.readCommand) return;
-    model.unsent.push({ command: source.readCommand, thread: item.id });
-    sendNext();
-  }
-
-  function sendNext() {
-    if (model.sending || model.unsent.length === 0) return;
-    model.sending = model.unsent.shift();
-    nikol.exec(model.sending.command, { thread: model.sending.thread }, { timeout: LOAD_TIMEOUT_MS });
-  }
-
-  function sent() {
-    model.sending = null;
-    sendNext();
-  }
-
-  function copy(key) {
-    const item = model.state.items.find((candidate) => keyOf(candidate) === key);
-    if (!item?.url) return;
-    nikol.clipboard.write(item.url);
-    // Why optional: a nikol from before notice.show still copies, only without saying so.
-    nikol.notice?.show("Copied the link");
-  }
-
-  function onClick(id) {
-    if (id === "switch") switchTo(!model.enabled);
-    else if (id === "reload") reload();
-    else if (id.startsWith("done:")) markDone(id.slice(5));
-    else if (id.startsWith("row:")) copy(id.slice(4));
-  }
-
-  function onTimer(id) {
-    if (id === `poll:${model.poll}`) reload();
-  }
-
-  const iconButton = (id, icon, tooltip) => ui.button(id, [ui.row([icon], { padding: 5 })], { tooltip });
-
-  function rowView(item, at) {
-    const key = keyOf(item);
-    return ui.button(
-      `row:${key}`,
-      [
-        ui.row(
-          [
-            ui.column(
-              [
-                ui.row([ui.text(item.reason || labelOf(item.source), { style: "dim", color: "status.done", grow: false, maxLines: 1 }), ui.text(item.context, { style: "dim", maxLines: 1 })], { gap: 6 }),
-                ui.text(item.title, { style: "dim", color: "fg", maxLines: 2 }),
-              ],
-              { gap: 2 },
-            ),
-            ui.text(ageOf(item.updatedAt, at), { style: "dim", width: AGE_WIDTH, align: "end", maxLines: 1 }),
-            iconButton(`done:${key}`, ui.icon("check.svg", { size: 12, color: "dim" }), "Done"),
-          ],
-          { gap: ROW_GAP, paddingX: ROW_PADDING_X, paddingY: ROW_PADDING_Y, align: "center" },
-        ),
-      ],
-    );
-  }
-
-  function headerParts() {
-    const toggle = ui.switch("switch", model.enabled);
-    if (!model.enabled) return [toggle];
-    const count = waiting().length;
-    const status = model.loading ? "Updating…" : model.offline ? "Offline" : model.state.fetchedAt ? `Updated ${clockOf(model.state.fetchedAt)}` : "Not loaded yet";
-    return [
-      ...(count > 0 ? [ui.text(String(count), { style: "dim", grow: false })] : []),
-      ui.fill(),
-      ui.text(status, { style: "dim", grow: false }),
-      model.loading ? ui.row([ui.spinner({ size: 14, color: "dim" })], { padding: 5 }) : iconButton("reload", ui.icon("reload.svg", { size: 14, color: "dim" }), "Reload"),
-      toggle,
-    ];
-  }
-
-  const inset = (text) => ui.row([text], { paddingX: ROW_PADDING_X });
-
-  function body() {
-    if (!model.enabled) return ui.text("Off. Nothing is loaded until it is turned on.", { style: "dim" });
-    const items = waiting();
-    const at = now();
-    const errors = Object.entries(model.state.errors).map(([source, message]) => inset(ui.text(`${labelOf(source)}: ${message}`, { color: "status.blocked", maxLines: 1 })));
-    const list = items.length === 0
-      ? [inset(ui.text(model.state.fetchedAt ? "Nothing waiting" : "Waiting for the first update…", { style: "dim" }))]
-      : [ui.scroll(items.map((item) => rowView(item, at)), { gap: 8 })];
-    return ui.column([...errors, ...list], { gap: 6 });
-  }
-
-  const view = () => ui.panel({ header: headerParts(), body: body(), paddingX: PANEL_PADDING_X });
-
-  const redraw = () => {
-    showBadge();
-    tree = view();
-  };
-
-  return {
-    model,
-    start() {
-      model.enabled = parsed(nikol.data.read(SETTINGS_FILE))?.enabled === true;
-      model.state = forSources(readState(parsed(nikol.data.read(STATE_FILE))), SOURCES.map((source) => source.id));
-      model.done = readDone(parsed(nikol.data.read(DONE_FILE)));
-      if (model.enabled) reload();
-      redraw();
-    },
-    event(name, payload) {
-      if (name === "exec") {
-        if (payload.command === "network") checked(payload);
-        else if (payload.command === model.sending?.command) sent();
-        else loaded(payload.command, payload);
-      } else if (name === "timer") {
-        onTimer(payload.id);
-      } else if (name === "click") {
-        onClick(payload.id);
-      }
-      redraw();
-    },
-    render() {
-      return tree;
-    },
-  };
+function save(file, value) {
+  nikol.data.write(file, JSON.stringify(value));
 }
 
-if (globalThis.nikol?.exec) globalThis.nikol.register(createInbox(globalThis.nikol));
+function showBadge() {
+  const count = model.enabled ? waiting().length : 0;
+  const shown = count > 0;
+  if (shown !== badge) {
+    badge = shown;
+    nikol.button.badge(shown);
+  }
+  if (count !== dockCount) {
+    dockCount = count;
+    nikol.dock.badge(count);
+  }
+}
+
+function schedule() {
+  model.poll++;
+  if (model.enabled) nikol.timer.after(POLL_MS, `poll:${model.poll}`);
+}
+
+function reload() {
+  if (!model.enabled) return;
+  if (model.loading) {
+    model.reloadAgain = true;
+    return;
+  }
+  model.loading = true;
+  nikol.exec("network", undefined, { timeout: NETWORK_TIMEOUT_MS });
+}
+
+function checked(ended) {
+  model.offline = !isOnline(ended);
+  if (model.offline) {
+    finish();
+    return;
+  }
+  model.results = [];
+  SOURCES.forEach((source) => nikol.exec(source.command, undefined, { timeout: LOAD_TIMEOUT_MS }));
+}
+
+function loaded(command, ended) {
+  const source = SOURCES.find((entry) => entry.command === command);
+  if (!source) return;
+  model.results.push(resultOf(source, ended));
+  if (model.results.length < SOURCES.length) return;
+  model.state = mergeResults(model.state, model.results, Date.now());
+  save(STATE_FILE, model.state);
+  // Why only after every source loaded: a failed load keeps its old items, and pruning against a partial list would bring finished items back on the next success.
+  if (model.results.every((result) => Array.isArray(result.items))) {
+    const kept = pruneDone(model.done, model.state.items);
+    if (Object.keys(kept).length !== Object.keys(model.done).length) {
+      model.done = kept;
+      save(DONE_FILE, kept);
+    }
+  }
+  finish();
+}
+
+function finish() {
+  model.loading = false;
+  if (model.reloadAgain) {
+    model.reloadAgain = false;
+    reload();
+    return;
+  }
+  schedule();
+}
+
+function switchTo(isOn) {
+  if (isOn === model.enabled) return;
+  model.enabled = isOn;
+  save(SETTINGS_FILE, { enabled: isOn });
+  if (isOn) reload();
+  else model.poll++;
+}
+
+function markDone(item) {
+  model.done = { ...model.done, [keyOf(item)]: item.updatedAt };
+  save(DONE_FILE, model.done);
+  const source = SOURCES.find((entry) => entry.id === item.source);
+  if (!source?.readCommand) return;
+  model.unsent.push({ command: source.readCommand, thread: item.id });
+  sendNext();
+}
+
+function sendNext() {
+  if (model.sending || model.unsent.length === 0) return;
+  model.sending = model.unsent.shift();
+  nikol.exec(model.sending.command, { thread: model.sending.thread }, { timeout: LOAD_TIMEOUT_MS });
+}
+
+function sent() {
+  model.sending = null;
+  sendNext();
+}
+
+function copy(item) {
+  if (!item.url) return;
+  nikol.clipboard.write(item.url);
+  // Why optional: a nikol from before notice.show still copies, only without saying so.
+  nikol.notice?.show("Copied the link");
+}
+
+function onTimer(id) {
+  if (id === `poll:${model.poll}`) reload();
+}
+
+const redrawAfter = (action) => () => {
+  action();
+  redraw();
+};
+
+const iconButton = (id, icon, tooltip, onClick) => ui.button(id, [ui.row([icon], { padding: 5 })], { tooltip, onClick });
+
+function rowView(item, at) {
+  const key = keyOf(item);
+  return ui.button(
+    `row:${key}`,
+    [
+      ui.row(
+        [
+          ui.column(
+            [
+              ui.row([ui.text(item.reason || labelOf(item.source), { style: "dim", color: "status.done", grow: false, maxLines: 1 }), ui.text(item.context, { style: "dim", maxLines: 1 })], { gap: 6 }),
+              ui.text(item.title, { style: "dim", color: "fg", maxLines: 2 }),
+            ],
+            { gap: 2 },
+          ),
+          ui.text(ageOf(item.updatedAt, at), { style: "dim", width: AGE_WIDTH, align: "end", maxLines: 1 }),
+          iconButton(`done:${key}`, ui.icon("check.svg", { size: 12, color: "dim" }), "Done", redrawAfter(() => markDone(item))),
+        ],
+        { gap: ROW_GAP, paddingX: ROW_PADDING_X, paddingY: ROW_PADDING_Y, align: "center" },
+      ),
+    ],
+    { onClick: redrawAfter(() => copy(item)) },
+  );
+}
+
+function headerParts() {
+  const toggle = ui.switch("switch", model.enabled, { onClick: redrawAfter(() => switchTo(!model.enabled)) });
+  if (!model.enabled) return [toggle];
+  const count = waiting().length;
+  const status = model.loading ? "Updating…" : model.offline ? "Offline" : model.state.fetchedAt ? `Updated ${clockOf(model.state.fetchedAt)}` : "Not loaded yet";
+  return [
+    ...(count > 0 ? [ui.text(String(count), { style: "dim", grow: false })] : []),
+    ui.fill(),
+    ui.text(status, { style: "dim", grow: false }),
+    model.loading ? ui.row([ui.spinner({ size: 14, color: "dim" })], { padding: 5 }) : iconButton("reload", ui.icon("reload.svg", { size: 14, color: "dim" }), "Reload", redrawAfter(reload)),
+    toggle,
+  ];
+}
+
+const inset = (text) => ui.row([text], { paddingX: ROW_PADDING_X });
+
+function body() {
+  if (!model.enabled) return ui.text("Off. Nothing is loaded until it is turned on.", { style: "dim" });
+  const items = waiting();
+  const at = Date.now();
+  const errors = Object.entries(model.state.errors).map(([source, message]) => inset(ui.text(`${labelOf(source)}: ${message}`, { color: "status.blocked", maxLines: 1 })));
+  const list = items.length === 0
+    ? [inset(ui.text(model.state.fetchedAt ? "Nothing waiting" : "Waiting for the first update…", { style: "dim" }))]
+    : [ui.scroll(items.map((item) => rowView(item, at)), { gap: 8 })];
+  return ui.column([...errors, ...list], { gap: 6 });
+}
+
+const view = () => ui.panel({ header: headerParts(), body: body(), paddingX: PANEL_PADDING_X });
+
+const redraw = () => {
+  showBadge();
+  tree = view();
+};
+
+nikol.register({
+  start() {
+    model.enabled = parsed(nikol.data.read(SETTINGS_FILE))?.enabled === true;
+    model.state = forSources(readState(parsed(nikol.data.read(STATE_FILE))), SOURCES.map((source) => source.id));
+    model.done = readDone(parsed(nikol.data.read(DONE_FILE)));
+    if (model.enabled) reload();
+    redraw();
+  },
+  event(name, payload) {
+    if (name === "exec") {
+      if (payload.command === "network") checked(payload);
+      else if (payload.command === model.sending?.command) sent();
+      else loaded(payload.command, payload);
+    } else if (name === "timer") {
+      onTimer(payload.id);
+    }
+    redraw();
+  },
+  render() {
+    return tree;
+  },
+});

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-globalThis.nikol = { register: () => {}, ui: {} };
-const { branchOf, gitFolderOf, joinedKeys, shortcutsOf } = await import("./main.js");
+import { load, find } from "../nikol-node.js";
+
+const MAIN = new URL("./main.js", import.meta.url);
+const { branchOf, gitFolderOf, joinedKeys, shortcutsOf } = (await load(MAIN)).module;
 
 test("HEAD names the branch, or the commit when none is checked out", () => {
   assert.equal(branchOf("ref: refs/heads/feature/header-footer\n"), "feature/header-footer");
@@ -67,4 +69,36 @@ test("keys with different modifiers are written in full, and one without its pai
   assert.equal(joinedKeys(["⌥⌘[", "⌘]"]), "⌥⌘[ ⌘]");
   assert.equal(joinedKeys(["⌘F1", "⌘F2"]), "⌘F1 ⌘F2");
   assert.deepEqual(shortcutsOf([{ command: "tab.next", key: "⇧⌘]" }, { command: "tab.previous", key: null }]), [{ run: null, key: "⇧⌘]", label: "Switch tab" }]);
+});
+
+const stateIn = (directory) => ({
+  workspaces: [{ id: 1, name: "nikol", active: true, tabs: [{ id: 1, name: "fish", active: true, directory }] }],
+  keys: [
+    { command: "app.settings.open", description: "Settings", key: "⌘," },
+    { command: "tab.create", description: "New tab", key: "⌘T" },
+    { command: "tab.nextWaiting", description: "Next waiting agent", key: "⌘J" },
+  ],
+});
+const texts = (tree) => (tree.type === "text" ? [tree.text] : (tree.children ?? []).flatMap(texts));
+const buttons = (tree) => (tree.type === "button" ? [tree.id] : (tree.children ?? []).flatMap(buttons));
+
+test("a click on a shortcut runs its command, and a shortcut a lens cannot run is no button", async () => {
+  const { calls, logs, start, event } = await load(MAIN, { place: "footer", files });
+  const tree = start(stateIn("/home/notes"));
+  assert.deepEqual(texts(tree), ["⌘T", "New tab", "⌘J", "Waiting agent", "⌘,", "Settings"]);
+  assert.deepEqual(buttons(tree), ["tab.create", "app.settings.open"]);
+  assert.equal(find(tree, "tab.create", "button").tooltip, "New tab");
+  event("click", { id: "app.settings.open" });
+  event("click", { id: "tab.create" });
+  assert.deepEqual(calls, [["run", "app.settings.open", {}], ["run", "tab.create", {}]]);
+  assert.deepEqual(logs, []);
+});
+
+test("the branch of the shown tab's folder is shown and read again when its git folder changes", async () => {
+  const changing = { ...files };
+  const { calls, start, event } = await load(MAIN, { place: "footer", files: changing });
+  assert.deepEqual(texts(start(stateIn("/home/src/nikol/src/main"))).slice(0, 1), ["develop"]);
+  assert.deepEqual(calls, [["watchFolder", "/home/src/nikol/.git"]]);
+  changing["/home/src/nikol/.git/HEAD"] = "ref: refs/heads/feature/footer\n";
+  assert.deepEqual(texts(event("folder", { path: "/home/src/nikol/.git" })).slice(0, 1), ["feature/footer"]);
 });

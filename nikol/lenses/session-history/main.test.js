@@ -5,8 +5,10 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const lens = await import("./main.js");
-const { MAX_FOLDERS, createSessionHistory, failureOf, groupSessions, LOADS, parseRoots, parseSessions, phraseOf, promptRecord, rankSessions, workspaceFor } = lens;
+import { find, load } from "../nikol-node.js";
+
+const MAIN = new URL("./main.js", import.meta.url);
+const { MAX_FOLDERS, ageOf, failureOf, groupSessions, LOADS, parseRoots, parseSessions, phraseOf, promptRecord, rankSessions, workspaceFor } = (await load(MAIN)).module;
 
 const HOME = "/Users/me";
 const ROOT = `${HOME}/.claude/projects`;
@@ -29,33 +31,22 @@ function state(tabs = []) {
   return { workspaces: [{ id: 1, active: true, tabs: [{ id: 3, active: true, directory: `${HOME}/src/nikol`, session: null }, ...tabs] }, { id: 2, active: false, tabs: [{ id: 5, active: true, directory: `${HOME}/src/api/web`, session: null }] }] };
 }
 
-function fakeNikol() {
-  const runs = [];
-  const commands = [];
-  const timers = [];
-  let closed = 0;
-  const node = (type) => (...args) => ({ type, args });
-  const ui = new Proxy({}, { get: (_, type) => node(type) });
-  return {
-    runs,
-    commands,
-    timers,
-    closed: () => closed,
-    home: HOME,
-    ui,
-    exec: (command, params, options) => runs.push({ id: options?.id ?? command, command, params, options }),
-    run: (name, args) => commands.push({ name, args }),
-    timer: { after: (millis, id) => timers.push({ millis, id }) },
-    popup: { close: () => closed++ },
-  };
-}
+const open = async (windows = state()) => {
+  const lens = await load(MAIN, { home: HOME, place: "popup" });
+  lens.start(windows);
+  return lens;
+};
+const execs = (calls) => calls.filter(([name]) => name === "exec").map(([, run]) => run);
+const ran = (calls) => calls.filter(([name]) => name === "run").map(([, command, args]) => [command, args]);
+const cells = (tree, path) => find(tree, `row:${path}`).children[0].children;
+const statusOf = (tree) => tree.children[0].children[1].text;
+const RESUME_A = ["agent.resume", { app: "claude-code", session: ID_A, directory: `${HOME}/src/nikol`, workspace: 1, title: "Fix the build" }];
+const CLOSE = ["lens.popup.close", {}];
 
-function loaded(nikol, lens, roots) {
-  for (const load of LOADS) {
-    lens.event("exec", ended({ command: load, stdout: raw[load] }), undefined);
-  }
-  const asked = nikol.runs.find((run) => run.id === "roots").params.folders;
-  lens.event("exec", ended({ command: "roots", stdout: asked.map((folder) => roots[folder] ?? folder).join("\0") + "\0" }));
+function loaded({ calls, event }, roots) {
+  for (const command of LOADS) event("exec", ended({ command, stdout: raw[command] }));
+  const asked = execs(calls).find((run) => run.command === "roots").params.folders;
+  return event("exec", ended({ command: "roots", stdout: asked.map((folder) => roots[folder] ?? folder).join("\0") + "\0" }));
 }
 
 test("parseSessions takes the title, else the prompt, and the folder of each transcript", () => {
@@ -72,13 +63,11 @@ test("a prompt cut inside an escape still reads", () => {
   assert.deepEqual(JSON.parse(promptRecord('"lastPrompt":"a\\"b')), { lastPrompt: 'a"b' });
 });
 
-test("a load runs at most three programs at once, so a search still has one", () => {
-  const nikol = fakeNikol();
-  const lens = createSessionHistory(nikol);
-  lens.start(state());
-  assert.equal(nikol.runs.length, 3);
+test("a load runs at most three programs at once, so a search still has one", async () => {
+  const lens = await open();
+  assert.equal(execs(lens.calls).length, 3);
   lens.event("exec", ended({ command: "files", stdout: raw.files }));
-  assert.equal(nikol.runs.length, 4);
+  assert.equal(execs(lens.calls).length, 4);
 });
 
 test("two ASCII characters are too few to search the transcripts, two Japanese ones are not", () => {
@@ -111,66 +100,96 @@ test("a session opens in the workspace showing the same repository, the shown on
   assert.equal(workspaceFor(`${HOME}/src/other`, state(), roots), null);
 });
 
-test("enter resumes the selected session where its repository is open and closes the popup", () => {
-  const nikol = fakeNikol();
-  const lens = createSessionHistory(nikol);
-  lens.start(state());
-  loaded(nikol, lens, { [`${HOME}/src/api/web`]: `${HOME}/src/api` });
+test("enter resumes the selected session where its repository is open and closes the popup", async () => {
+  const lens = await open();
+  loaded(lens, { [`${HOME}/src/api/web`]: `${HOME}/src/api` });
   lens.event("key", { key: "enter" });
-  assert.deepEqual(nikol.commands, [{ name: "agent.resume", args: { app: "claude-code", session: ID_A, directory: `${HOME}/src/nikol`, workspace: 1, title: "Fix the build" } }]);
-  assert.equal(nikol.closed(), 1);
+  assert.deepEqual(ran(lens.calls), [RESUME_A, CLOSE]);
 });
 
-test("a session already running in a tab is selected instead of opened twice", () => {
-  const nikol = fakeNikol();
-  const lens = createSessionHistory(nikol);
-  lens.start(state([{ id: 4, active: false, directory: `${HOME}/src/nikol`, session: ID_A }]));
-  loaded(nikol, lens, {});
+test("a session already running in a tab is selected instead of opened twice", async () => {
+  const lens = await open(state([{ id: 4, active: false, directory: `${HOME}/src/nikol`, session: ID_A }]));
+  loaded(lens, {});
   lens.event("key", { key: "enter" });
-  assert.deepEqual(nikol.commands, [{ name: "tab.select", args: { id: 4 } }]);
+  assert.deepEqual(ran(lens.calls), [["tab.select", { id: 4 }], CLOSE]);
 });
 
-test("a session whose folder is gone says so instead of opening", () => {
-  const nikol = fakeNikol();
-  const lens = createSessionHistory(nikol);
-  lens.start(state());
-  loaded(nikol, lens, { [`${HOME}/src/nikol`]: "" });
-  lens.event("key", { key: "enter" });
-  assert.deepEqual(nikol.commands, []);
-  assert.equal(lens.model.errors.get(PATH_A), "Its folder is gone");
+test("a session whose folder is gone says so instead of opening", async () => {
+  const lens = await open();
+  loaded(lens, { [`${HOME}/src/nikol`]: "" });
+  const refused = lens.event("key", { key: "enter" });
+  assert.deepEqual(ran(lens.calls), []);
+  assert.equal(cells(refused, PATH_A)[2].text, "Its folder is gone");
 });
 
-test("typing filters at once and searches the transcripts once typing stops", () => {
-  const nikol = fakeNikol();
-  const lens = createSessionHistory(nikol);
-  lens.start(state());
-  loaded(nikol, lens, {});
+test("a click on a session resumes that one, whichever the cursor is on", async () => {
+  const lens = await open();
+  loaded(lens, { [`${HOME}/src/api/web`]: `${HOME}/src/api` });
+  lens.event("click", { id: "others" });
+  lens.event("click", { id: `row:${PATH_B}` });
+  assert.deepEqual(ran(lens.calls), [["agent.resume", { app: "claude-code", session: ID_B, directory: `${HOME}/src/api`, workspace: 2, title: "ログを" }], CLOSE]);
+  assert.deepEqual(lens.logs, []);
+});
+
+test("a click goes by the tabs open when it is made, not when the list was drawn", async () => {
+  const lens = await open();
+  loaded(lens, {});
+  lens.event("click", { id: `row:${PATH_A}` }, state([{ id: 4, active: false, directory: `${HOME}/src/nikol`, session: ID_A }]));
+  assert.deepEqual(ran(lens.calls), [["tab.select", { id: 4 }], CLOSE]);
+});
+
+test("a click on the other folders' heading shows and hides their sessions", async () => {
+  const lens = await open();
+  const folded = loaded(lens, {});
+  assert.equal(find(folded, `row:${PATH_B}`), null);
+  assert.equal(find(folded, "others").children[0].children[0].text, "▸");
+  const shown = lens.event("click", { id: "others" });
+  assert.equal(find(shown, "others").children[0].children[0].text, "▾");
+  assert.equal(find(shown, `row:${PATH_B}`).selected, true);
+  const hidden = lens.event("click", { id: "others" });
+  assert.equal(find(hidden, `row:${PATH_B}`), null);
+  assert.equal(find(hidden, `row:${PATH_A}`).selected, true);
+  assert.deepEqual(lens.logs, []);
+});
+
+test("the reload button reads the sessions again, but not while they are being read", async () => {
+  const lens = await open();
+  lens.event("click", { id: "reload" });
+  assert.equal(execs(lens.calls).length, 3);
+  loaded(lens, {});
+  const reading = lens.event("click", { id: "reload" });
+  assert.deepEqual(execs(lens.calls).slice(-3).map((run) => run.command), ["files", "folders", "titles"]);
+  assert.equal(find(reading, "reload").children[0].children[0].type, "spinner");
+  assert.deepEqual(lens.logs, []);
+});
+
+test("typing filters at once and searches the transcripts once typing stops", async () => {
+  const lens = await open();
+  loaded(lens, {});
   lens.event("change", { id: "query", text: "ロ" });
-  lens.event("change", { id: "query", text: "ログ" });
-  assert.deepEqual(nikol.timers.map((t) => t.id), ["search:2"]);
+  const typed = lens.event("change", { id: "query", text: "ログ" });
+  assert.equal(find(typed, `row:${PATH_A}`), null);
+  assert.equal(statusOf(typed), "Searching transcripts…");
+  assert.deepEqual(lens.calls.filter(([name]) => name === "timer.after").map(([, timer]) => timer.id), ["search:2"]);
   lens.event("timer", { id: "search:2" });
-  const search = nikol.runs.at(-1);
-  assert.equal(search.id, "search:2");
-  assert.deepEqual(search.params, { phrase: "ログ", root: `${HOME}/.claude/projects` });
-  lens.event("exec", ended({ id: "search:2", command: "search", stdout: `${PATH_B}\n` }));
-  assert.deepEqual([...lens.model.found], [PATH_B]);
-  lens.event("key", { key: "o", ctrl: true });
-  assert.equal(lens.model.cursor, PATH_B);
+  assert.deepEqual(execs(lens.calls).at(-1), { id: "search:2", command: "search", timeout: 15000, params: { phrase: "ログ", root: `${HOME}/.claude/projects` } });
+  const found = lens.event("exec", ended({ id: "search:2", command: "search", stdout: `${PATH_A}\n${PATH_B}\n` }));
+  assert.equal(cells(found, PATH_A)[2].text, "in text");
+  const wide = lens.event("key", { key: "o", ctrl: true });
+  assert.equal(find(wide, `row:${PATH_B}`).selected, true);
+  assert.deepEqual(lens.logs, []);
 });
 
-test("a search for older text is dropped", () => {
-  const nikol = fakeNikol();
-  const lens = createSessionHistory(nikol);
-  lens.start(state());
-  loaded(nikol, lens, {});
+test("a search for older text is dropped", async () => {
+  const lens = await open();
+  loaded(lens, {});
   lens.event("change", { id: "query", text: "abc" });
   lens.event("change", { id: "query", text: "abcd" });
   lens.event("timer", { id: "search:1" });
-  assert.equal(nikol.runs.some((run) => run.id === "search:1"), false);
+  assert.equal(execs(lens.calls).some((run) => run.id === "search:1"), false);
 });
 
 test("ageOf shows the largest whole unit", () => {
-  const { ageOf } = lens;
   assert.equal(ageOf(0, 30_000), "now");
   assert.equal(ageOf(0, 5 * 60_000), "5m");
   assert.equal(ageOf(0, 2 * 3_600_000), "2h");
@@ -198,32 +217,31 @@ test("the roots script finds the nearest repository, a worktree's too, and marks
   assert.deepEqual(folders.map((folder) => roots.get(folder)), [join(base, "repo"), join(base, "worktree"), join(base, "plain"), "", join(base, "repo")]);
 });
 
-test("a phrase Nikol refuses to pass to rg leaves the names searched, with no failure shown", () => {
-  const nikol = fakeNikol();
-  const lens = createSessionHistory(nikol);
-  lens.start(state());
-  loaded(nikol, lens, {});
+test("a phrase Nikol refuses to pass to rg leaves the names searched, with no failure shown", async () => {
+  const lens = await open();
+  loaded(lens, {});
   lens.event("change", { id: "query", text: "--build" });
   lens.event("timer", { id: "search:1" });
-  lens.event("exec", { id: "search:1", command: "search", code: null, stdout: "", stderr: "", truncated: false, error: "invalid-params" });
-  assert.equal(lens.model.found, null);
-  assert.equal(lens.model.searchFailure, null);
-  assert.equal(lens.model.searching, false);
+  const refused = lens.event("exec", { id: "search:1", command: "search", code: null, stdout: "", stderr: "", truncated: false, error: "invalid-params" });
+  assert.equal(statusOf(refused), "0 of 2");
+  assert.deepEqual(refused.children.slice(4, -3), [{ type: "row", children: [{ type: "text", text: "No session matches", maxLines: 1, style: "dim" }], paddingX: 16 }]);
 });
 
-test("more folders than Nikol takes in one list are asked in turns", () => {
-  const nikol = fakeNikol();
-  const lens = createSessionHistory(nikol);
+test("more folders than Nikol takes in one list are asked in turns", async () => {
   const tabs = Array.from({ length: MAX_FOLDERS + 2 }, (_, at) => ({ id: at + 10, active: false, directory: `${HOME}/many/${at}`, session: null }));
-  lens.start(state(tabs));
-  for (const load of LOADS) lens.event("exec", ended({ command: load, stdout: raw[load] }), undefined);
-  const turns = () => nikol.runs.filter((run) => run.command === "roots").map((run) => run.params.folders);
+  const lens = await open(state(tabs));
+  for (const command of LOADS) lens.event("exec", ended({ command, stdout: raw[command] }));
+  const turns = () => execs(lens.calls).filter((run) => run.command === "roots").map((run) => run.params.folders);
   assert.equal(turns().length, 1);
   assert.equal(turns()[0].length, MAX_FOLDERS);
-  lens.event("exec", ended({ command: "roots", stdout: turns()[0].map((folder) => `${folder}\0`).join("") }));
-  assert.equal(lens.model.listed, false);
+  const first = lens.event("exec", ended({ command: "roots", stdout: turns()[0].map((folder) => `${folder}\0`).join("") }));
+  assert.equal(statusOf(first), "Loading…");
   assert.equal(turns().length, 2);
-  lens.event("exec", ended({ command: "roots", stdout: turns()[1].map((folder) => `${folder}\0`).join("") }));
-  assert.equal(lens.model.listed, true);
-  assert.equal(lens.model.roots.get(`${HOME}/many/${MAX_FOLDERS + 1}`), `${HOME}/many/${MAX_FOLDERS + 1}`);
+  const last = `${HOME}/many/${MAX_FOLDERS + 1}`;
+  assert.equal(turns()[1].includes(last), true);
+  const second = lens.event("exec", ended({ command: "roots", stdout: turns()[1].map((folder) => (folder === last ? `${HOME}/src/api\0` : `${folder}\0`)).join("") }));
+  assert.equal(statusOf(second), "1 of 2");
+  lens.event("key", { key: "o", ctrl: true });
+  lens.event("key", { key: "enter" });
+  assert.deepEqual(ran(lens.calls)[0], ["agent.resume", { app: "claude-code", session: ID_B, directory: `${HOME}/src/api`, workspace: 1, title: "ログを" }]);
 });

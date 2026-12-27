@@ -1,3 +1,5 @@
+/// <reference path="../nikol.d.ts" />
+// @ts-check
 const UDID = /^[0-9A-F]{8}-(?:[0-9A-F]{4}-){3}[0-9A-F]{12}$/;
 const SERIAL = /^emulator-\d{4,5}$/;
 const AVD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -155,180 +157,178 @@ const parsed = (text) => {
   }
 };
 
-export function createSimulators(nikol) {
-  const { ui } = nikol;
-  const model = {
-    simulators: [],
-    emulators: [],
-    loaded: false,
-    listing: 0,
-    reloadAgain: false,
-    busy: new Map(),
-    errors: new Map(),
-    folds: new Map(),
-    screen: null,
-    opening: null,
-    shown: false,
-    notice: null,
-  };
-  let tree = null;
+const { ui } = nikol;
+const model = {
+  simulators: [],
+  emulators: [],
+  loaded: false,
+  listing: 0,
+  reloadAgain: false,
+  busy: new Map(),
+  errors: new Map(),
+  folds: new Map(),
+  screen: null,
+  opening: null,
+  shown: false,
+  notice: null,
+};
+let tree = null;
 
-  const devices = () => [...model.emulators, ...model.simulators];
-  const find = (key) => devices().find((device) => device.key === key) ?? null;
+const devices = () => [...model.emulators, ...model.simulators];
+const find = (key) => devices().find((device) => device.key === key) ?? null;
 
-  function reload() {
-    if (model.listing > 0) {
-      model.reloadAgain = true;
-      return;
-    }
-    model.listing = 2;
-    nikol.exec("list-ios", undefined, { timeout: LIST_TIMEOUT_MS });
-    nikol.exec("list-android", undefined, { timeout: LIST_TIMEOUT_MS });
+function reload() {
+  if (model.listing > 0) {
+    model.reloadAgain = true;
+    return;
   }
+  model.listing = 2;
+  nikol.exec("list-ios", undefined, { timeout: LIST_TIMEOUT_MS });
+  nikol.exec("list-android", undefined, { timeout: LIST_TIMEOUT_MS });
+}
 
-  // Why stop the adb server: the Android CLI starts one that outlives nikol, and macOS then keeps nikol in the Dock as running in the background. The CLI starts it again when it needs it.
-  function releaseAdb() {
-    if (model.screen?.kind === "android") return;
-    nikol.exec("adb-stop", undefined, { timeout: STOP_TIMEOUT_MS });
-  }
+// Why stop the adb server: the Android CLI starts one that outlives nikol, and macOS then keeps nikol in the Dock as running in the background. The CLI starts it again when it needs it.
+function releaseAdb() {
+  if (model.screen?.kind === "android") return;
+  nikol.exec("adb-stop", undefined, { timeout: STOP_TIMEOUT_MS });
+}
 
-  function listed(kind, result) {
-    const ok = result.error === null && result.code === 0;
-    if (kind === "ios") model.simulators = ok ? parseSimulators(result.stdout) : [];
-    else model.emulators = ok ? parseEmulators(result.stdout) : [];
-    model.listing = Math.max(0, model.listing - 1);
-    if (kind === "android") releaseAdb();
-    if (model.listing > 0) return;
-    model.loaded = true;
-    if (model.reloadAgain) {
-      model.reloadAgain = false;
-      reload();
-      return;
-    }
-    const waiting = model.opening && find(model.opening);
-    if (model.opening && !model.busy.has(model.opening)) {
-      model.opening = null;
-      if (waiting?.running && model.shown) openScreen(waiting);
-      else if (waiting && !waiting.running) model.errors.set(waiting.key, "it did not come up");
-    }
-  }
-
-  function run(device, label, command, id) {
-    if (!command || model.busy.has(device.key)) return false;
-    model.busy.set(device.key, label);
-    model.errors.delete(device.key);
-    nikol.exec(command.command, command.params, { timeout: command.timeout });
-    return true;
-  }
-
-  function boot(device) {
-    if (run(device, "Booting", bootCommand(device), "boot")) model.opening = device.key;
-  }
-
-  function stop(device) {
-    if (model.screen?.key === device.key) leaveScreen();
-    run(device, "Stopping", stopCommand(device), "stop");
-  }
-
-  function acted(result) {
-    const [action, kind] = result.command.split("-");
-    const key = `${kind}:${result.params?.udid ?? result.params?.avd}`;
-    model.busy.delete(key);
-    if (key.startsWith("android:")) releaseAdb();
-    const failure = failureOf(result);
-    if (failure !== null) {
-      model.errors.set(key, failure);
-      if (action === "boot" && model.opening === key) model.opening = null;
-    }
+function listed(kind, result) {
+  const ok = result.error === null && result.code === 0;
+  if (kind === "ios") model.simulators = ok ? parseSimulators(result.stdout) : [];
+  else model.emulators = ok ? parseEmulators(result.stdout) : [];
+  model.listing = Math.max(0, model.listing - 1);
+  if (kind === "android") releaseAdb();
+  if (model.listing > 0) return;
+  model.loaded = true;
+  if (model.reloadAgain) {
+    model.reloadAgain = false;
     reload();
+    return;
   }
-
-  function openScreen(device) {
-    if (!viewerCommand(device, "/dev/ttys000")) return;
-    model.notice = null;
-    model.screen = { key: device.key, kind: device.kind, id: device.id, serial: device.serial ?? null, name: displayName(device.name), started: false };
+  const waiting = model.opening && find(model.opening);
+  if (model.opening && !model.busy.has(model.opening)) {
+    model.opening = null;
+    if (waiting?.running && model.shown) openScreen(waiting);
+    else if (waiting && !waiting.running) model.errors.set(waiting.key, "it did not come up");
   }
+}
 
-  function terminalStarted(id, tty) {
-    const screen = model.screen;
-    if (id !== SCREEN || !screen || screen.started) return;
-    const command = viewerCommand(screen, tty);
-    if (!command) return;
-    screen.started = true;
-    nikol.exec(command.command, command.params, { id: VIEWER_ID, timeout: 0, input: true });
+function run(device, label, command, id) {
+  if (!command || model.busy.has(device.key)) return false;
+  model.busy.set(device.key, label);
+  model.errors.delete(device.key);
+  nikol.exec(command.command, command.params, { timeout: command.timeout });
+  return true;
+}
+
+function boot(device) {
+  if (run(device, "Booting", bootCommand(device), "boot")) model.opening = device.key;
+}
+
+function stop(device) {
+  if (model.screen?.key === device.key) leaveScreen();
+  run(device, "Stopping", stopCommand(device), "stop");
+}
+
+function acted(result) {
+  const [action, kind] = result.command.split("-");
+  const key = `${kind}:${result.params?.udid ?? result.params?.avd}`;
+  model.busy.delete(key);
+  if (key.startsWith("android:")) releaseAdb();
+  const failure = failureOf(result);
+  if (failure !== null) {
+    model.errors.set(key, failure);
+    if (action === "boot" && model.opening === key) model.opening = null;
   }
+  reload();
+}
 
-  function viewerEnded(result) {
-    const screen = model.screen;
-    if (!screen || result.error === "stopped") return;
-    model.screen = null;
-    model.notice = `The screen of ${screen.name} closed${failureOf(result) ? `: ${failureOf(result)}` : ""}`;
-    reload();
-  }
+function openScreen(device) {
+  if (!viewerCommand(device, "/dev/ttys000")) return;
+  model.notice = null;
+  model.screen = { key: device.key, kind: device.kind, id: device.id, serial: device.serial ?? null, name: displayName(device.name), started: false };
+}
 
-  // Why going back shuts the device down: it was opened for its screen, and without the screen nothing shows that it still runs.
-  function leaveScreen({ shutDown = false } = {}) {
-    const screen = model.screen;
-    if (!screen) return;
-    model.screen = null;
-    nikol.exec.stop(VIEWER_ID);
-    const device = find(screen.key) ?? screen;
-    if (shutDown) run(device, "Stopping", stopCommand(device), "stop");
-  }
+function terminalStarted(id, tty) {
+  const screen = model.screen;
+  if (id !== SCREEN || !screen || screen.started) return;
+  const command = viewerCommand(screen, tty);
+  if (!command) return;
+  screen.started = true;
+  nikol.exec(command.command, command.params, { id: VIEWER_ID, timeout: 0, input: true });
+}
 
-  function toggleFold(key) {
-    const group = groupDevices(model.emulators, model.simulators).find((candidate) => candidate.key === key);
-    if (!group) return;
-    model.folds.set(key, !isOpen(group, model.folds));
-    nikol.data.write(FOLDS_FILE, JSON.stringify([...model.folds]));
-  }
+function viewerEnded(result) {
+  const screen = model.screen;
+  if (!screen || result.error === "stopped") return;
+  model.screen = null;
+  model.notice = `The screen of ${screen.name} closed${failureOf(result) ? `: ${failureOf(result)}` : ""}`;
+  reload();
+}
 
-  function onClick(id) {
-    if (id === "reload") reload();
-    else if (id === "back") leaveScreen({ shutDown: true });
-    else if (STREAM_KEYS.has(id)) nikol.exec.write(VIEWER_ID, STREAM_KEYS.get(id));
-    else if (id.startsWith("fold:")) toggleFold(id.slice(5));
-    else if (id.startsWith("act:")) {
-      const device = find(id.slice(4));
-      if (device) device.running ? stop(device) : boot(device);
-    } else if (id.startsWith("row:")) {
-      const device = find(id.slice(4));
-      if (device?.running && !model.busy.has(device.key)) openScreen(device);
-    }
-  }
+// Why going back shuts the device down: it was opened for its screen, and without the screen nothing shows that it still runs.
+function leaveScreen({ shutDown = false } = {}) {
+  const screen = model.screen;
+  if (!screen) return;
+  model.screen = null;
+  nikol.exec.stop(VIEWER_ID);
+  const device = find(screen.key) ?? screen;
+  if (shutDown) run(device, "Stopping", stopCommand(device), "stop");
+}
 
-  const iconButton = (id, icon, tooltip, size = 14) => ui.button(id, [ui.row([ui.icon(icon, { size, color: "dim" })], { padding: 5 })], { tooltip });
-  const textButton = (id, label) => ui.button(id, [ui.row([ui.text(label, { style: "dim", grow: false })], { padding: 5 })]);
+function toggleFold(key) {
+  const group = groupDevices(model.emulators, model.simulators).find((candidate) => candidate.key === key);
+  if (!group) return;
+  model.folds.set(key, !isOpen(group, model.folds));
+  nikol.data.write(FOLDS_FILE, JSON.stringify([...model.folds]));
+}
 
-  function deviceRow(device) {
-    const busy = model.busy.get(device.key);
-    const error = model.errors.get(device.key);
-    const control = busy
-      ? ui.row([ui.text(busy, { style: "dim", grow: false }), ui.spinner({ size: 12 })], { gap: 6 })
-      : iconButton(`act:${device.key}`, device.running ? "icons/stop.svg" : "icons/play.svg", device.running ? "Stop" : "Boot", 11);
-    return ui.button(
-      `row:${device.key}`,
-      [
-        ui.row(
-          [
-            ui.spacer(16),
-            ui.dot(device.running ? "status.inProgress" : "status.pending", { size: 7 }),
-            ui.column([
-              ui.text(displayName(device.name), { maxLines: 1, color: device.running ? "fg" : "dim" }),
-              ...(error ? [ui.text(error, { style: "dim", color: "status.blocked", maxLines: 2 })] : []),
-            ]),
-            control,
-          ],
-          { gap: 8, height: error ? 0 : 30, padding: 2 },
-        ),
-      ],
-      { tooltip: device.running && !busy ? "Show the screen" : undefined },
-    );
-  }
+const redrawAfter = (action) => () => {
+  action();
+  redraw();
+};
 
-  function groupRow(group, open) {
-    const running = group.devices.filter((device) => device.running).length;
-    return ui.button(`fold:${group.key}`, [
+const iconButton = (id, icon, tooltip, onClick, size = 14) => ui.button(id, [ui.row([ui.icon(icon, { size, color: "dim" })], { padding: 5 })], { tooltip, onClick });
+const textButton = (id, label, onClick) => ui.button(id, [ui.row([ui.text(label, { style: "dim", grow: false })], { padding: 5 })], { onClick });
+const streamButton = (id, label) => textButton(id, label, redrawAfter(() => nikol.exec.write(VIEWER_ID, STREAM_KEYS.get(id))));
+
+function deviceRow(device) {
+  const busy = model.busy.get(device.key);
+  const error = model.errors.get(device.key);
+  const control = busy
+    ? ui.row([ui.text(busy, { style: "dim", grow: false }), ui.spinner({ size: 12 })], { gap: 6 })
+    : iconButton(`act:${device.key}`, device.running ? "icons/stop.svg" : "icons/play.svg", device.running ? "Stop" : "Boot", redrawAfter(() => (device.running ? stop(device) : boot(device))), 11);
+  return ui.button(
+    `row:${device.key}`,
+    [
+      ui.row(
+        [
+          ui.spacer(16),
+          ui.dot(device.running ? "status.inProgress" : "status.pending", { size: 7 }),
+          ui.column([
+            ui.text(displayName(device.name), { maxLines: 1, color: device.running ? "fg" : "dim" }),
+            ...(error ? [ui.text(error, { style: "dim", color: "status.blocked", maxLines: 2 })] : []),
+          ]),
+          control,
+        ],
+        { gap: 8, height: error ? 0 : 30, padding: 2 },
+      ),
+    ],
+    {
+      tooltip: device.running && !busy ? "Show the screen" : undefined,
+      onClick: redrawAfter(() => {
+        if (device.running && !busy) openScreen(device);
+      }),
+    },
+  );
+}
+
+function groupRow(group, open) {
+  const running = group.devices.filter((device) => device.running).length;
+  return ui.button(
+    `fold:${group.key}`,
+    [
       ui.row(
         [
           ui.text(open ? "▾" : "▸", { style: "dim", width: 12 }),
@@ -337,72 +337,68 @@ export function createSimulators(nikol) {
         ],
         { gap: 6, height: 28, padding: 2 },
       ),
-    ]);
-  }
-
-  function listView() {
-    const rows = rowsOf(groupDevices(model.emulators, model.simulators), model.folds);
-    const header = ui.row(
-      [
-        ui.text(model.notice ?? "", { style: "dim", maxLines: 2 }),
-        model.listing > 0 ? ui.row([ui.spinner({ size: 14, color: "dim" })], { padding: 5 }) : iconButton("reload", "icons/reload.svg", "Reload"),
-      ],
-      { gap: 8, height: 32 },
-    );
-    const body = rows.length === 0
-      ? [ui.text(model.loaded ? "No simulators or emulators found" : "Looking for devices…", { style: "dim" })]
-      : [ui.scroll(rows.map((row) => (row.device ? deviceRow(row.device) : groupRow(row.group, row.open))), { gap: 1 })];
-    return ui.column([header, ui.divider(), ...body], { gap: 6 });
-  }
-
-  function screenView() {
-    return ui.panel({
-      showTitle: false,
-      header: [
-        textButton("back", "‹ Simulators"),
-        ui.text(model.screen.name, { maxLines: 1 }),
-        ui.fill(),
-        textButton("home", "Home"),
-        textButton("lock", "Lock"),
-        textButton("rotate", "Rotate"),
-      ],
-      body: ui.terminal(SCREEN),
-    });
-  }
-
-  const redraw = () => {
-    tree = model.screen ? screenView() : listView();
-  };
-
-  return {
-    model,
-    start() {
-      model.folds = readFolds(parsed(nikol.data.read(FOLDS_FILE)));
-      redraw();
-    },
-    event(name, payload) {
-      if (name === "shown") {
-        model.shown = true;
-        if (!model.loaded) reload();
-      } else if (name === "hidden") {
-        model.shown = false;
-        leaveScreen({ shutDown: true });
-      } else if (name === "terminal") {
-        terminalStarted(payload.id, payload.tty);
-      } else if (name === "exec") {
-        if (payload.command === "list-ios") listed("ios", payload);
-        else if (payload.command === "list-android") listed("android", payload);
-        else if (payload.id === VIEWER_ID) viewerEnded(payload);
-        else if (ACTIONS.has(payload.command)) acted(payload);
-      } else if (name === "click") {
-        onClick(payload.id);
-      }
-      redraw();
-    },
-    render() {
-      return tree;
-    },
-  };
+    ],
+    { onClick: redrawAfter(() => toggleFold(group.key)) },
+  );
 }
 
-if (globalThis.nikol?.exec) globalThis.nikol.register(createSimulators(globalThis.nikol));
+function listView() {
+  const rows = rowsOf(groupDevices(model.emulators, model.simulators), model.folds);
+  const header = ui.row(
+    [
+      ui.text(model.notice ?? "", { style: "dim", maxLines: 2 }),
+      model.listing > 0 ? ui.row([ui.spinner({ size: 14, color: "dim" })], { padding: 5 }) : iconButton("reload", "icons/reload.svg", "Reload", redrawAfter(reload)),
+    ],
+    { gap: 8, height: 32 },
+  );
+  const body = rows.length === 0
+    ? [ui.text(model.loaded ? "No simulators or emulators found" : "Looking for devices…", { style: "dim" })]
+    : [ui.scroll(rows.map((row) => (row.device ? deviceRow(row.device) : groupRow(row.group, row.open))), { gap: 1 })];
+  return ui.column([header, ui.divider(), ...body], { gap: 6 });
+}
+
+function screenView() {
+  return ui.panel({
+    showTitle: false,
+    header: [
+      textButton("back", "‹ Simulators", redrawAfter(() => leaveScreen({ shutDown: true }))),
+      ui.text(model.screen.name, { maxLines: 1 }),
+      ui.fill(),
+      streamButton("home", "Home"),
+      streamButton("lock", "Lock"),
+      streamButton("rotate", "Rotate"),
+    ],
+    body: ui.terminal(SCREEN),
+  });
+}
+
+const redraw = () => {
+  tree = model.screen ? screenView() : listView();
+};
+
+nikol.register({
+  start() {
+    model.folds = readFolds(parsed(nikol.data.read(FOLDS_FILE)));
+    redraw();
+  },
+  event(name, payload) {
+    if (name === "shown") {
+      model.shown = true;
+      if (!model.loaded) reload();
+    } else if (name === "hidden") {
+      model.shown = false;
+      leaveScreen({ shutDown: true });
+    } else if (name === "terminal") {
+      terminalStarted(payload.id, payload.tty);
+    } else if (name === "exec") {
+      if (payload.command === "list-ios") listed("ios", payload);
+      else if (payload.command === "list-android") listed("android", payload);
+      else if (payload.id === VIEWER_ID) viewerEnded(payload);
+      else if (ACTIONS.has(payload.command)) acted(payload);
+    }
+    redraw();
+  },
+  render() {
+    return tree;
+  },
+});

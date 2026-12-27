@@ -1,3 +1,5 @@
+/// <reference path="../nikol.d.ts" />
+// @ts-check
 // nikol's own footer with the keys that move between tabs, panes and waiting agents: the branch of the shown tab on the left, and shortcuts on the right.
 
 // The commands in a list are only shown: nikol does not let a lens run them, so a button for them would do nothing.
@@ -85,7 +87,7 @@ function view(shortcuts) {
   const left = branch === null ? [] : [ui.row([ui.icon("branch", { size: 12, color: "dim" }), ui.text(branch, { style: "dim", fontSize: 12, grow: false, maxLines: 1 })], { gap: 4, height: 16 })];
   const right = shortcuts.map((s) => {
     const row = ui.row([ui.text(s.key, { style: "dim", fontSize: 12, grow: false }), ui.text(s.label, { style: "dim", fontSize: 12, grow: false })], { gap: 4, height: 16 });
-    return s.run === null ? row : ui.button(s.run, [row], { tooltip: s.label });
+    return s.run === null ? row : ui.button(s.run, [row], { tooltip: s.label, onClick: () => nikol.run(s.run, {}) });
   });
   return ui.row([...left, ui.fill(), ...right], { gap: 12, height: 16 });
 }
@@ -96,7 +98,6 @@ nikol.register({
   },
   event(name, payload, state) {
     if (name === "folder") readBranch();
-    if (name === "click") nikol.run(payload.id, {});
     follow(state);
   },
   render(state) {

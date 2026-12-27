@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { SOURCES, ageOf, createInbox, forSources, htmlUrlOf, isOnline, isReachable, keyOf, mergeResults, parseNotifications, pending, pruneDone, readDone, readState, resultOf, toItem } = await import("./main.js");
+import { find, load } from "../nikol-node.js";
+
+const MAIN = new URL("./main.js", import.meta.url);
+const { SOURCES, ageOf, forSources, htmlUrlOf, isOnline, isReachable, keyOf, mergeResults, parseNotifications, pending, pruneDone, readDone, readState, resultOf, toItem } = (await load(MAIN)).module;
 const github = SOURCES.find((source) => source.id === "github");
 
 const fields = (over = {}) => ({
@@ -249,219 +252,187 @@ test("turns what gh printed into items or an error", () => {
   assert.equal(resultOf(github, ended({ stdout: '{"message":"Bad credentials"}' })).error, "GitHub did not return a list of notifications");
 });
 
-const node = (type) => (first, options) => ({ type, first, ...options });
+const ON = { "settings.json": '{"enabled":true}' };
 
-function fakeNikol(files = {}) {
-  const runs = [];
-  const timers = [];
-  const badges = [];
-  const dockCounts = [];
-  const copied = [];
-  const notices = [];
-  const ui = Object.fromEntries(["column", "row", "text", "scroll", "icon", "spinner", "divider", "panel"].map((type) => [type, node(type)]));
-  ui.button = (id, children, options) => ({ type: "button", id, children, ...options });
-  ui.switch = (id, on) => ({ type: "switch", id, on });
-  ui.fill = () => ({ type: "fill" });
-  return {
-    runs,
-    timers,
-    badges,
-    dockCounts,
-    copied,
-    notices,
-    files,
-    ui,
-    exec: (command, params, options) => runs.push({ id: options?.id ?? command, command, params, options }),
-    timer: { after: (millis, id) => timers.push({ millis, id }) },
-    button: { badge: (on) => badges.push(on) },
-    dock: { badge: (count) => dockCounts.push(count) },
-    clipboard: { write: (text) => copied.push(text) },
-    notice: { show: (text) => notices.push(text) },
-    data: {
-      read: (path) => files[path] ?? null,
-      write: (path, text) => {
-        files[path] = text;
-        return true;
-      },
-    },
-  };
-}
+const open = async (data = {}) => {
+  const lens = await load(MAIN, { place: "side", data: { ...data } });
+  return { ...lens, started: lens.start() };
+};
+const commands = (calls) => calls.filter(([name]) => name === "exec").map(([, run]) => run.command);
+const timers = (calls) => calls.filter(([name]) => name === "timer.after").map(([, timer]) => timer);
+const ranOf = (calls, command) => calls.filter(([name, ran]) => name === "run" && ran === command).map(([, , args]) => args);
+const reads = (calls) => calls.filter(([name, run]) => name === "exec" && run.command === "github-read").map(([, run]) => run.params.thread);
+const rowsOf = (tree) => tree.body.children.at(-1).children;
 
-const loadOnce = (lens, list) => {
-  lens.event("exec", ended({ command: "network", stdout: NETWORK_UP }));
-  lens.event("exec", ended({ command: "github", stdout: JSON.stringify(list) }));
+const loadOnce = (event, list) => {
+  event("exec", ended({ command: "network", stdout: NETWORK_UP }));
+  return event("exec", ended({ command: "github", stdout: JSON.stringify(list) }));
 };
 
-test("is off until it is turned on, then loads and polls", () => {
-  const nikol = fakeNikol();
-  const lens = createInbox(nikol, () => 5000);
-  lens.start();
-  assert.deepEqual(nikol.runs, []);
-  lens.event("click", { id: "switch" });
-  assert.equal(nikol.files["settings.json"], '{"enabled":true}');
-  assert.deepEqual(nikol.runs.map((r) => r.command), ["network"]);
-  loadOnce(lens, [notification()]);
-  assert.equal(nikol.runs.at(-1).command, "github");
-  assert.deepEqual(lens.model.state.items.map((i) => i.id), ["100"]);
-  assert.equal(JSON.parse(nikol.files["state.json"]).fetchedAt, 5000);
-  assert.deepEqual(nikol.timers.at(-1), { millis: 300000, id: "poll:1" });
-  assert.equal(nikol.badges.at(-1), true);
-  assert.deepEqual(nikol.dockCounts, [0, 1]);
+test("is off until it is turned on, then loads and polls", async (t) => {
+  const now = Date.now;
+  t.after(() => {
+    Date.now = now;
+  });
+  Date.now = () => 5000;
+  const { calls, data, logs, event } = await open();
+  assert.deepEqual(commands(calls), []);
+  event("click", { id: "switch" });
+  assert.equal(data["settings.json"], '{"enabled":true}');
+  assert.deepEqual(commands(calls), ["network"]);
+  const loaded = loadOnce(event, [notification()]);
+  assert.equal(commands(calls).at(-1), "github");
+  assert.deepEqual(rowsOf(loaded).map((row) => row.id), ["row:github:100"]);
+  assert.equal(JSON.parse(data["state.json"]).fetchedAt, 5000);
+  assert.deepEqual(timers(calls).at(-1), { millis: 300000, id: "poll:1" });
+  assert.deepEqual(ranOf(calls, "lens.button.badge").at(-1), { on: true });
+  assert.deepEqual(ranOf(calls, "lens.dock.badge"), [{ count: 0 }, { count: 1 }]);
+  assert.deepEqual(logs, []);
 });
 
-test("loads nothing while the network is down", () => {
-  const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
-  const lens = createInbox(nikol);
-  lens.start();
-  lens.event("exec", ended({ command: "network", stdout: NETWORK_DOWN }));
-  assert.equal(nikol.runs.length, 1);
-  assert.equal(lens.model.offline, true);
-  assert.equal(lens.model.loading, false);
+test("loads nothing while the network is down", async () => {
+  const { calls, event } = await open(ON);
+  const down = event("exec", ended({ command: "network", stdout: NETWORK_DOWN }));
+  assert.equal(commands(calls).length, 1);
+  assert.equal(down.header.at(-3).text, "Offline");
+  assert.equal(down.header.at(-2).id, "reload");
 });
 
-test("marking an item done hides it, keeps the mark and clears the dot", () => {
-  const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
-  const lens = createInbox(nikol);
-  lens.start();
-  loadOnce(lens, [notification()]);
-  lens.event("click", { id: "done:github:100" });
-  assert.deepEqual(JSON.parse(nikol.files["done.json"]), { "github:100": Date.parse("2026-11-20T14:01:59Z") });
-  assert.equal(nikol.badges.at(-1), false);
-  assert.equal(nikol.dockCounts.at(-1), 0);
-  const again = createInbox(fakeNikol({ ...nikol.files }));
-  again.start();
-  assert.equal(pending(again.model.state.items, again.model.done).length, 0);
+test("marking an item done hides it, keeps the mark and clears the dot", async () => {
+  const { calls, data, logs, event } = await open(ON);
+  loadOnce(event, [notification()]);
+  const marked = event("click", { id: "done:github:100" });
+  assert.equal(find(marked, "row:github:100"), null);
+  assert.deepEqual(JSON.parse(data["done.json"]), { "github:100": Date.parse("2026-11-20T14:01:59Z") });
+  assert.deepEqual(ranOf(calls, "lens.button.badge").at(-1), { on: false });
+  assert.deepEqual(ranOf(calls, "lens.dock.badge").at(-1), { count: 0 });
+  assert.deepEqual(logs, []);
+  const again = await open(data);
+  assert.equal(find(again.started, "row:github:100"), null);
+  assert.equal(again.started.body.children[0].children[0].text, "Nothing waiting");
 });
 
-test("a click on a row copies its link and says so in a notice, leaving the row's time as it is", () => {
-  const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
-  const lens = createInbox(nikol, () => 5000);
-  lens.start();
-  loadOnce(lens, [notification()]);
-  const timers = nikol.timers.length;
-  lens.event("click", { id: "row:github:100" });
-  assert.deepEqual(nikol.copied, ["https://github.com/acme/app/pull/12"]);
-  assert.deepEqual(nikol.notices, ["Copied the link"]);
-  assert.equal(nikol.timers.length, timers);
-  const [button] = lens.render().first.body.first.at(-1).first;
-  const time = button.children[0].first[1];
+test("a click on a row copies its link and says so in a notice, leaving the row's time as it is", async () => {
+  const { calls, logs, event } = await open(ON);
+  loadOnce(event, [notification()]);
+  const before = timers(calls).length;
+  const clicked = event("click", { id: "row:github:100" });
+  assert.deepEqual(ranOf(calls, "clipboard.write"), [{ text: "https://github.com/acme/app/pull/12" }]);
+  assert.deepEqual(ranOf(calls, "lens.notice.show"), [{ text: "Copied the link" }]);
+  assert.equal(timers(calls).length, before);
+  const [button] = rowsOf(clicked);
+  const time = button.children[0].children[1];
   assert.equal(time.width, 28);
-  assert.notEqual(time.first, "Copied");
+  assert.notEqual(time.text, "Copied");
+  assert.deepEqual(logs, []);
 });
 
-test("a reload asked for while loading runs once the load ends", () => {
-  const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
-  const lens = createInbox(nikol);
-  lens.start();
-  lens.event("click", { id: "reload" });
-  assert.equal(nikol.runs.length, 1);
-  loadOnce(lens, []);
-  assert.equal(nikol.runs.at(-1).command, "network");
-  assert.equal(nikol.runs.length, 3);
+test("a click on a row without a link copies nothing", async () => {
+  const { calls, logs, event } = await open(ON);
+  loadOnce(event, [notification({ repository: { full_name: "acme/app" } })]);
+  event("click", { id: "row:github:100" });
+  assert.deepEqual(ranOf(calls, "clipboard.write"), []);
+  assert.deepEqual(ranOf(calls, "lens.notice.show"), []);
+  assert.deepEqual(logs, []);
 });
 
-test("turning it off stops polling", () => {
-  const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
-  const lens = createInbox(nikol);
-  lens.start();
-  loadOnce(lens, []);
-  const poll = nikol.timers.at(-1).id;
-  lens.event("click", { id: "switch" });
-  const count = nikol.runs.length;
-  lens.event("timer", { id: poll });
-  assert.equal(nikol.runs.length, count);
+test("the reload button loads again and gives its place to a spinner meanwhile", async () => {
+  const { calls, logs, event } = await open(ON);
+  const loaded = loadOnce(event, []);
+  assert.equal(loaded.header.at(-2).id, "reload");
+  const loading = event("click", { id: "reload" });
+  assert.deepEqual(commands(calls), ["network", "github", "network"]);
+  assert.equal(find(loading, "reload"), null);
+  assert.equal(loading.header.at(-2).children[0].type, "spinner");
+  assert.deepEqual(logs, []);
 });
 
-test("the switch sits at the right end of the title row and shows whether it is on", () => {
-  const nikol = fakeNikol();
-  const lens = createInbox(nikol, () => 5000);
-  lens.start();
-  assert.deepEqual(lens.render().first.header, [{ type: "switch", id: "switch", on: false }]);
-  lens.event("click", { id: "switch" });
-  loadOnce(lens, [notification()]);
-  const header = lens.render().first.header;
+// The reload button is not drawn while loading, so turning the inbox off and on again is what asks for a reload then.
+test("a reload asked for while loading runs once the load ends", async () => {
+  const { calls, event } = await open(ON);
+  event("click", { id: "switch" });
+  event("click", { id: "switch" });
+  assert.equal(commands(calls).length, 1);
+  loadOnce(event, []);
+  assert.equal(commands(calls).at(-1), "network");
+  assert.equal(commands(calls).length, 3);
+});
+
+test("turning it off stops polling", async () => {
+  const { calls, event } = await open(ON);
+  loadOnce(event, []);
+  const poll = timers(calls).at(-1).id;
+  event("click", { id: "switch" });
+  const count = commands(calls).length;
+  event("timer", { id: poll });
+  assert.equal(commands(calls).length, count);
+});
+
+test("the switch sits at the right end of the title row and shows whether it is on", async () => {
+  const { started, event } = await open();
+  assert.deepEqual(started.header, [{ type: "switch", id: "switch", on: false }]);
+  event("click", { id: "switch" });
+  const { header } = loadOnce(event, [notification()]);
   assert.deepEqual(header.at(-1), { type: "switch", id: "switch", on: true });
-  assert.deepEqual(header.slice(0, 2), [{ type: "text", first: "1", style: "dim", grow: false }, { type: "fill" }]);
+  assert.deepEqual(header.slice(0, 2), [{ type: "text", text: "1", style: "dim", grow: false }, { type: "fill" }]);
 });
 
-test("an item's row centres its time and Done button against a title of one or two lines", () => {
-  const nikol = fakeNikol();
-  const lens = createInbox(nikol, () => 5000);
-  lens.start();
-  lens.event("click", { id: "switch" });
-  loadOnce(lens, [notification()]);
-  const [button] = lens.render().first.body.first.at(-1).first;
+test("an item's row centres its time and Done button against a title of one or two lines", async () => {
+  const { event } = await open(ON);
+  const [button] = rowsOf(loadOnce(event, [notification()]));
   assert.equal(button.id, "row:github:100");
   assert.equal(button.children[0].align, "center");
 });
 
-test("an item's title is as small as its labels but in the text color, with room between items", () => {
-  const nikol = fakeNikol();
-  const lens = createInbox(nikol, () => 5000);
-  lens.start();
-  lens.event("click", { id: "switch" });
-  loadOnce(lens, [notification()]);
-  const list = lens.render().first.body.first.at(-1);
+test("an item's title is as small as its labels but in the text color, with room between items", async () => {
+  const { event } = await open(ON);
+  const list = loadOnce(event, [notification()]).body.children.at(-1);
   assert.equal(list.gap, 8);
-  const title = list.first[0].children[0].first[0].first[1];
-  assert.deepEqual([title.style, title.color], ["dim", "fg"]);
+  const title = list.children[0].children[0].children[0].children[1];
+  assert.deepEqual([title.text, title.style, title.color], ["Fix the login crash", "dim", "fg"]);
 });
 
-test("an item's row shows no tooltip", () => {
-  const nikol = fakeNikol();
-  const lens = createInbox(nikol, () => 5000);
-  lens.start();
-  lens.event("click", { id: "switch" });
-  loadOnce(lens, [notification()]);
-  const [button] = lens.render().first.body.first.at(-1).first;
+test("an item's row shows no tooltip", async () => {
+  const { event } = await open(ON);
+  const [button] = rowsOf(loadOnce(event, [notification()]));
   assert.equal(button.tooltip, undefined);
 });
 
-test("rows reach near the panel's edges while their text lines up with the inbox's name", () => {
-  const nikol = fakeNikol();
-  const lens = createInbox(nikol, () => 5000);
-  lens.start();
-  lens.event("click", { id: "switch" });
-  loadOnce(lens, [notification()]);
-  const panel = lens.render().first;
+test("rows reach near the panel's edges while their text lines up with the inbox's name", async () => {
+  const { event } = await open(ON);
+  const panel = loadOnce(event, [notification()]);
   assert.equal(panel.paddingX, 8);
-  const [button] = panel.body.first.at(-1).first;
+  const [button] = rowsOf(panel);
   assert.deepEqual([button.children[0].paddingX, button.children[0].paddingY], [8, 4]);
-  loadOnce(lens, []);
-  const [empty] = lens.render().first.body.first;
-  assert.deepEqual([empty.type, empty.paddingX, empty.first[0].first], ["row", 8, "Nothing waiting"]);
+  const [empty] = loadOnce(event, []).body.children;
+  assert.deepEqual([empty.type, empty.paddingX, empty.children[0].text], ["row", 8, "Nothing waiting"]);
 });
 
-const reads = (nikol) => nikol.runs.filter((run) => run.command === "github-read").map((run) => run.params.thread);
-const loadedInbox = (list) => {
-  const nikol = fakeNikol({ "settings.json": '{"enabled":true}' });
-  const lens = createInbox(nikol, () => 5000);
-  lens.start();
-  loadOnce(lens, list);
-  return { nikol, lens };
-};
-
-test("marking an item done marks its thread read on GitHub", () => {
-  const { nikol, lens } = loadedInbox([notification()]);
-  lens.event("click", { id: "done:github:100" });
-  assert.deepEqual(reads(nikol), ["100"]);
+test("marking an item done marks its thread read on GitHub", async () => {
+  const { calls, event } = await open(ON);
+  loadOnce(event, [notification()]);
+  event("click", { id: "done:github:100" });
+  assert.deepEqual(reads(calls), ["100"]);
 });
 
-test("marks threads read one at a time, going on after a failure", () => {
-  const { nikol, lens } = loadedInbox([notification({ id: "1" }), notification({ id: "2" }), notification({ id: "3" })]);
-  ["1", "2", "3"].forEach((id) => lens.event("click", { id: `done:github:${id}` }));
-  assert.deepEqual(reads(nikol), ["1"]);
-  lens.event("exec", ended({ command: "github-read", params: { thread: "1" } }));
-  assert.deepEqual(reads(nikol), ["1", "2"]);
-  lens.event("exec", ended({ command: "github-read", params: { thread: "2" }, code: 1, stderr: "gh: HTTP 403" }));
-  assert.deepEqual(reads(nikol), ["1", "2", "3"]);
+test("marks threads read one at a time, going on after a failure", async () => {
+  const { calls, logs, event } = await open(ON);
+  loadOnce(event, [notification({ id: "1" }), notification({ id: "2" }), notification({ id: "3" })]);
+  ["1", "2", "3"].forEach((id) => event("click", { id: `done:github:${id}` }));
+  assert.deepEqual(reads(calls), ["1"]);
+  event("exec", ended({ command: "github-read", params: { thread: "1" } }));
+  assert.deepEqual(reads(calls), ["1", "2"]);
+  event("exec", ended({ command: "github-read", params: { thread: "2" }, code: 1, stderr: "gh: HTTP 403" }));
+  assert.deepEqual(reads(calls), ["1", "2", "3"]);
+  assert.deepEqual(logs, []);
 });
 
-test("an item stays done and nothing is shown when GitHub did not mark it read", () => {
-  const { nikol, lens } = loadedInbox([notification()]);
-  lens.event("click", { id: "done:github:100" });
-  const done = nikol.files["done.json"];
-  lens.event("exec", ended({ command: "github-read", params: { thread: "100" }, code: 1, stderr: "gh: HTTP 403" }));
-  assert.equal(nikol.files["done.json"], done);
-  assert.equal(lens.render().first.body.first[0].first[0].first, "Nothing waiting");
+test("an item stays done and nothing is shown when GitHub did not mark it read", async () => {
+  const { data, event } = await open(ON);
+  loadOnce(event, [notification()]);
+  event("click", { id: "done:github:100" });
+  const done = data["done.json"];
+  const failed = event("exec", ended({ command: "github-read", params: { thread: "100" }, code: 1, stderr: "gh: HTTP 403" }));
+  assert.equal(data["done.json"], done);
+  assert.equal(failed.body.children[0].children[0].text, "Nothing waiting");
 });

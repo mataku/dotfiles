@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { actionOf, clockOf, createContainers, failureOf, formatPorts, groupContainers, mergeStats, parseContainers, parseStats, rowsOf, stepCursor, summaryOf } = await import("./main.js");
+import { find, load } from "../nikol-node.js";
+
+const MAIN = new URL("./main.js", import.meta.url);
+const { actionOf, clockOf, failureOf, formatPorts, groupContainers, mergeStats, parseContainers, parseStats, rowsOf, stepCursor, summaryOf } = (await load(MAIN)).module;
 
 const line = (fields) => JSON.stringify(fields);
 const WEB = { ID: "aaa111", Names: "myapp-web-1", Image: "nginx:1.27", State: "running", Status: "Up 2 hours", Ports: "0.0.0.0:8080->80/tcp, :::8080->80/tcp", Labels: "com.docker.compose.project=myapp,com.docker.compose.service=web" };
@@ -136,75 +139,94 @@ test("failureOf tells a stopped daemon from another error", () => {
   assert.equal(failureOf(ended({ code: 0 })), null);
 });
 
-const node = (type) => (first, options) => ({ type, first, ...options });
-function fakeNikol() {
-  const runs = [];
-  const timers = [];
-  const ui = Object.fromEntries(["column", "row", "text", "dot", "scroll", "button", "spacer", "icon", "spinner", "divider"].map((type) => [type, node(type)]));
-  ui.button = (id, children, options) => ({ type: "button", id, children, ...options });
-  return { runs, timers, ui, exec: (command, params, options) => runs.push({ id: options?.id ?? command, command, params, options }), timer: { after: (millis, id) => timers.push({ millis, id }) } };
-}
-
-test("the popup lists containers, measures the running ones, then waits to poll again", () => {
-  const nikol = fakeNikol();
-  const lens = createContainers(nikol);
+const open = async () => {
+  const lens = await load(MAIN, { place: "popup" });
   lens.start();
-  assert.deepEqual(nikol.runs.map((r) => [r.id, r.command]), [["ps", "ps"]]);
+  return lens;
+};
+const ran = (command, timeout, params) => ["exec", params === undefined ? { id: command, command, timeout } : { id: command, command, timeout, params }];
+const commands = (calls) => calls.filter(([name]) => name === "exec").map(([, run]) => run.command);
+const cells = (tree, id) => find(tree, `row:${id}`).children[0].children;
+const selected = (tree) => ["aaa111", "bbb222", "ccc333"].filter((id) => find(tree, `row:${id}`)?.selected);
 
-  lens.event("exec", ended({ command: "ps", stdout: [line(WEB), line(WORKER)].join("\n") }));
-  assert.equal(lens.model.cursor, "aaa111");
-  assert.equal(nikol.runs.at(-1).command, "stats");
+test("the popup lists containers, measures the running ones, then waits to poll again", async () => {
+  const { calls, event } = await open();
+  assert.deepEqual(calls, [ran("ps", 15000)]);
 
-  lens.event("exec", ended({ command: "stats", stdout: line({ ID: "aaa111", CPUPerc: "0.30%", MemUsage: "24MiB / 7GiB" }) }));
-  assert.equal(lens.model.containers.find((c) => c.id === "aaa111").cpu, "0.30%");
-  assert.deepEqual(nikol.timers, [{ millis: 30000, id: "poll:1" }]);
-  assert.equal(lens.model.loading, false);
+  const listed = event("exec", ended({ command: "ps", stdout: [line(WEB), line(WORKER)].join("\n") }));
+  assert.deepEqual(selected(listed), ["aaa111"]);
+  assert.deepEqual(calls.at(-1), ran("stats", 15000));
+  assert.equal(find(listed, "reload").children[0].children[0].type, "spinner");
+
+  const measured = event("exec", ended({ command: "stats", stdout: line({ ID: "aaa111", CPUPerc: "0.30%", MemUsage: "24MiB / 7GiB" }) }));
+  assert.equal(cells(measured, "aaa111")[4].text, "0.30%");
+  assert.deepEqual(calls.at(-1), ["timer.after", { millis: 30000, id: "poll:1" }]);
+  assert.equal(find(measured, "reload").children[0].children[0].type, "icon");
 });
 
-test("keys move the cursor and enter starts or stops the container under it", () => {
-  const nikol = fakeNikol();
-  const lens = createContainers(nikol);
-  lens.start();
-  lens.event("exec", ended({ command: "ps", stdout: [line(WEB), line(WORKER)].join("\n") }));
-  lens.event("key", { key: "down" });
-  assert.equal(lens.model.cursor, "bbb222");
-  lens.event("key", { key: "enter" });
-  assert.deepEqual(nikol.runs.at(-1), { id: "start", command: "start", params: { id: "bbb222" }, options: { timeout: 60000 } });
-  assert.equal(lens.model.busy.get("bbb222"), "Starting");
+test("keys move the cursor and enter starts or stops the container under it", async () => {
+  const { calls, event } = await open();
+  event("exec", ended({ command: "ps", stdout: [line(WEB), line(WORKER)].join("\n") }));
+  assert.deepEqual(selected(event("key", { key: "down" })), ["bbb222"]);
+  const starting = event("key", { key: "enter" });
+  assert.deepEqual(calls.at(-1), ran("start", 60000, { id: "bbb222" }));
+  assert.equal(cells(starting, "bbb222")[3].text, "Starting…");
+  assert.equal(find(starting, "act:bbb222"), null);
 
-  lens.event("exec", ended({ command: "start", params: { id: "bbb222" }, code: 1, stderr: "no such container" }));
-  assert.equal(lens.model.busy.has("bbb222"), false);
-  assert.equal(lens.model.errors.get("bbb222"), "no such container");
+  const failed = event("exec", ended({ command: "start", params: { id: "bbb222" }, code: 1, stderr: "no such container" }));
+  assert.deepEqual(cells(failed, "bbb222")[2], { type: "text", text: "no such container", width: 618, maxLines: 1, color: "status.blocked" });
+  assert.equal(find(failed, "act:bbb222").tooltip, "Start");
 });
 
-test("a reload asked for while reading runs once the read ends", () => {
-  const nikol = fakeNikol();
-  const lens = createContainers(nikol);
-  lens.start();
-  lens.event("key", { key: "r" });
-  assert.equal(nikol.runs.length, 1);
-  lens.event("exec", ended({ command: "ps", stdout: line(WORKER) }));
-  assert.deepEqual(nikol.runs.map((r) => r.id), ["ps", "ps"]);
+test("a click on a container moves the cursor to it, for enter to start or stop", async () => {
+  const { calls, logs, event } = await open();
+  event("exec", ended({ command: "ps", stdout: [line(WEB), line(WORKER), line(REDIS)].join("\n") }));
+  const before = calls.length;
+  const clicked = event("click", { id: "row:ccc333" });
+  assert.deepEqual(selected(clicked), ["ccc333"]);
+  assert.equal(clicked.children[3].reveal, "row:ccc333");
+  assert.equal(calls.length, before);
+  event("key", { key: "enter" });
+  assert.deepEqual(calls.at(-1), ran("stop", 60000, { id: "ccc333" }));
+  assert.deepEqual(logs, []);
 });
 
-test("a timer left from an earlier read does not start another one", () => {
-  const nikol = fakeNikol();
-  const lens = createContainers(nikol);
-  lens.start();
-  lens.event("exec", ended({ command: "ps", stdout: "" }));
-  lens.event("click", { id: "reload" });
-  lens.event("exec", ended({ command: "ps", stdout: "" }));
-  lens.event("timer", { id: "poll:1" });
-  assert.equal(nikol.runs.length, 2);
-  lens.event("timer", { id: "poll:2" });
-  assert.equal(nikol.runs.length, 3);
+test("a click on a container's button starts or stops it and leaves the cursor where it is", async () => {
+  const { calls, logs, event } = await open();
+  event("exec", ended({ command: "ps", stdout: [line(WEB), line(WORKER)].join("\n") }));
+  const stopping = event("click", { id: "act:aaa111" });
+  assert.deepEqual(calls.at(-1), ran("stop", 60000, { id: "aaa111" }));
+  assert.equal(cells(stopping, "aaa111")[3].text, "Stopping…");
+  const starting = event("click", { id: "act:bbb222" });
+  assert.deepEqual(calls.at(-1), ran("start", 60000, { id: "bbb222" }));
+  assert.deepEqual(selected(starting), ["aaa111"]);
+  assert.deepEqual(logs, []);
 });
 
-test("a missing docker shows instead of the list", () => {
-  const nikol = fakeNikol();
-  const lens = createContainers(nikol);
-  lens.start();
-  lens.event("exec", ended({ command: "ps", code: null, error: "not-found" }));
-  assert.equal(lens.model.failure, "docker was not found in PATH");
-  assert.deepEqual(lens.model.containers, []);
+test("a reload asked for while reading runs once the read ends", async () => {
+  const { calls, logs, event } = await open();
+  event("key", { key: "r" });
+  event("click", { id: "reload" });
+  assert.equal(calls.length, 1);
+  event("exec", ended({ command: "ps", stdout: line(WORKER) }));
+  assert.deepEqual(commands(calls), ["ps", "ps"]);
+  assert.deepEqual(logs, []);
+});
+
+test("a timer left from an earlier read does not start another one", async () => {
+  const { calls, event } = await open();
+  event("exec", ended({ command: "ps", stdout: "" }));
+  event("click", { id: "reload" });
+  event("exec", ended({ command: "ps", stdout: "" }));
+  event("timer", { id: "poll:1" });
+  assert.equal(commands(calls).length, 2);
+  event("timer", { id: "poll:2" });
+  assert.equal(commands(calls).length, 3);
+});
+
+test("a missing docker shows instead of the list", async () => {
+  const { event } = await open();
+  const failed = event("exec", ended({ command: "ps", code: null, error: "not-found" }));
+  assert.deepEqual(failed.children[3], { type: "row", children: [{ type: "text", text: "docker was not found in PATH", maxLines: 1, color: "status.blocked" }], paddingX: 16 });
+  assert.equal(failed.children.some((part) => part.type === "scroll"), false);
 });

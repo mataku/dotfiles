@@ -1,3 +1,5 @@
+/// <reference path="../nikol.d.ts" />
+// @ts-check
 // nikol's own sidebar: the workspaces, and the coding agents running in them with the workers each one started.
 // nikol runs this lens when the lenses folder has no folder named "sidebar"; copy it there to change the sidebar.
 
@@ -102,7 +104,7 @@ function groupsOf(state) {
       if (tab.agents.length === 0 && workers.length === 0) continue;
       agentsOf(tab).forEach((agent, i) => {
         urgency = Math.min(urgency, urgencyOf(agent));
-        const closeIdle = i === 0 && tab.idleWorkers > 0 ? [{ id: "closeIdle", label: "Close Idle Workers" }] : [];
+        const closeIdle = i === 0 && tab.idleWorkers > 0 ? [{ id: "closeIdle", label: "Close Idle Workers", onClick: () => nikol.run("agent.run.closeIdle", { id: tab.id }) }] : [];
         const own = lines.length;
         linesOf(tab, agent, 0, closeIdle, lines, i === 0 ? tab.session ?? null : null);
         if (i > 0) return;
@@ -110,7 +112,7 @@ function groupsOf(state) {
         for (const worker of workers) {
           agentsOf(worker).forEach((workerAgent, j) => {
             urgency = Math.min(urgency, urgencyOf(workerAgent));
-            under = linesOf(worker, workerAgent, 1, [{ id: "close", label: "Close" }], lines, j === 0 ? worker.session ?? null : null) || under;
+            under = linesOf(worker, workerAgent, 1, [{ id: "close", label: "Close", onClick: () => nikol.run("tab.close", { id: worker.id }) }], lines, j === 0 ? worker.session ?? null : null) || under;
           });
         }
         if (under) leaveMarkToThoseUnder(lines[own]);
@@ -159,12 +161,14 @@ const ORDERS = [
 
 /** The orders the heading's menu offers, the one in use checked. */
 export function orderItems(state) {
-  return ORDERS.map((order) => ({ ...order, checked: order.id === (state.workspaceOrder ?? "manual") }));
+  return ORDERS.map((order) => ({
+    ...order,
+    checked: order.id === (state.workspaceOrder ?? "manual"),
+    onClick: () => nikol.run("settings.workspaceOrder.set", { order: order.id }),
+  }));
 }
 
-// Left out in a Nikol that has no ui.menuButton yet, where calling it would fail the whole sidebar.
 function orderButton(state) {
-  if (!nikol.ui.menuButton) return [];
   return [nikol.ui.menuButton("workspace.order", [nikol.ui.icon("sort", { size: 24, opacity: 0.8 })], { items: orderItems(state), tooltip: "Workspace order" })];
 }
 
@@ -178,11 +182,14 @@ function headingView(title, buttons) {
 function headingOf(state, section) {
   if (section === "projects") {
     return headingView("Projects", [
-      nikol.ui.button("projects.list", [nikol.ui.icon("list.svg", { size: 24, color: "fg", opacity: 0.8 })], { tooltip: "All projects" }),
-      nikol.ui.button("project.create", [nikol.ui.icon("plus", { size: 24, opacity: 0.8 })], { tooltip: "New project" }),
+      nikol.ui.button("projects.list", [nikol.ui.icon("list.svg", { size: 24, color: "fg", opacity: 0.8 })], { tooltip: "All projects", onClick: () => nikol.run("lens.popup.toggle", { id: "projects" }) }),
+      nikol.ui.button("project.create", [nikol.ui.icon("plus", { size: 24, opacity: 0.8 })], { tooltip: "New project", onClick: () => nikol.run("project.form.open") }),
     ]);
   }
-  return headingView("Workspaces", [...orderButton(state), nikol.ui.button("workspace.create", [nikol.ui.icon("plus", { size: 24, opacity: 0.8 })], { tooltip: "New workspace" })]);
+  return headingView("Workspaces", [
+    ...orderButton(state),
+    nikol.ui.button("workspace.create", [nikol.ui.icon("plus", { size: 24, opacity: 0.8 })], { tooltip: "New workspace", onClick: () => nikol.run("workspace.create") }),
+  ]);
 }
 
 /** The sections from the top, each with its workspaces; a Nikol that has no projects yet gives none, and then the workspaces are alone. */
@@ -193,8 +200,11 @@ export function sectionsOf(state) {
 
 /** What a right click on a workspace offers; a project's title is changed in its form. */
 export function workspaceMenu(workspace) {
-  const first = (workspace.project ?? null) === null ? { id: "rename", label: "Rename" } : { id: `edit:${workspace.project}`, label: "Edit…" };
-  return [first, { id: "close", label: "Close" }];
+  const first =
+    (workspace.project ?? null) === null
+      ? { id: "rename", label: "Rename", onClick: () => (renaming = workspace.id) }
+      : { id: `edit:${workspace.project}`, label: "Edit…", onClick: () => nikol.run("project.form.open", { id: workspace.project }) };
+  return [first, { id: "close", label: "Close", onClick: () => nikol.run("workspace.close", { id: workspace.id }) }];
 }
 
 /**
@@ -210,11 +220,18 @@ function workspaceView(workspace, nested) {
   const look = workspaceLook(workspace, nested);
   const name =
     renaming === workspace.id
-      ? nikol.ui.textField(`rename:${workspace.id}`, workspace.name)
+      ? nikol.ui.textField(`rename:${workspace.id}`, workspace.name, {
+          onSubmit: (payload) => {
+            nikol.run("workspace.rename", { id: workspace.id, name: payload.text });
+            renaming = null;
+          },
+          onCancel: () => (renaming = null),
+        })
       : nikol.ui.text(workspace.name, { maxLines: 1, bold: look.bold, opacity: look.opacity });
   return nikol.ui.button(`workspace:${workspace.id}`, [nikol.ui.row([name], { paddingX: 12, paddingY: GAP })], {
     selected: look.selected,
     menu: workspaceMenu(workspace),
+    onClick: () => nikol.run("workspace.select", { id: workspace.id }),
   });
 }
 
@@ -225,7 +242,7 @@ export function reorderGroup(state, section = "workspaces") {
 
 /** A workspace's rows, which the user drags as one to put the workspaces in another order. */
 function reorderable(state, section, workspace, rows) {
-  return nikol.ui.column(rows, { id: `workspace:${workspace.id}`, reorder: reorderGroup(state, section) });
+  return nikol.ui.column(rows, { id: `workspace:${workspace.id}`, reorder: reorderGroup(state, section), onReorder: moved });
 }
 
 /**
@@ -236,7 +253,7 @@ function sectionsView(state, rowsOf, bottom) {
   const sections = sectionsOf(state);
   const asOne = sections.some((section) => section.id === "projects" && section.workspaces.length > 0);
   const views = sections.map((section) => {
-    const options = { id: `section:${section.id}`, reorder: sections.length > 1 ? "sections" : undefined };
+    const options = { id: `section:${section.id}`, reorder: sections.length > 1 ? "sections" : undefined, onReorder: moved };
     const heading = headingOf(state, section.id);
     const rows = section.workspaces.map((workspace) => reorderable(state, section.id, workspace, rowsOf(workspace)));
     if (asOne) return nikol.ui.column([heading, nikol.ui.spacer(4), nikol.ui.column(rows, { paddingX: 4 })], options);
@@ -245,23 +262,30 @@ function sectionsView(state, rowsOf, bottom) {
   return nikol.ui.column([...(asOne ? [nikol.ui.scroll(views, { grow: 1 })] : views), nikol.ui.spacer(bottom)], { grow: 1 });
 }
 
-/** The command and its arguments for a "reorder" event: a section or a workspace, before the one it now sits before, or null at the end. */
+/**
+ * The command and its arguments for what onReorder gets: a section or a workspace, before the one it now sits before, or null at the end.
+ * @param {Nikol.Reordered} payload
+ * @returns {[Nikol.Command, Record<string, unknown>]}
+ */
 export function moveOf(payload) {
   const nameOf = (key) => key.slice("section:".length);
   if (!payload.id.startsWith("section:")) return ["workspace.move", workspaceMove(payload)];
   return ["sidebar.section.move", { id: nameOf(payload.id), before: payload.before === null ? null : nameOf(payload.before) }];
 }
 
-/** The arguments of workspace.move for a "reorder" event: the workspace dragged, and the one it now sits before, or null at the end. */
+/** The arguments of workspace.move for what onReorder gets: the workspace dragged, and the one it now sits before, or null at the end. */
 export function workspaceMove(payload) {
   return { id: idOf(payload.id), before: payload.before === null ? null : idOf(payload.before) };
 }
 
+const moved = (payload) => nikol.run(...moveOf(payload));
+
 function groupView(workspace) {
-  return nikol.ui.button(`group:${workspace.id}`, [
-    nikol.ui.spacer(4),
-    nikol.ui.row([nikol.ui.text(workspace.name, { style: "dim", color: "fg", opacity: 0.5, maxLines: 1 })], { paddingX: 12, paddingY: 4 }),
-  ]);
+  return nikol.ui.button(
+    `group:${workspace.id}`,
+    [nikol.ui.spacer(4), nikol.ui.row([nikol.ui.text(workspace.name, { style: "dim", color: "fg", opacity: 0.5, maxLines: 1 })], { paddingX: 12, paddingY: 4 })],
+    { onClick: () => nikol.run("workspace.select", { id: workspace.id }) },
+  );
 }
 
 // One slot for every mark, so that the name and the age do not shift when an agent starts or stops working.
@@ -314,7 +338,12 @@ function planView(line, plan) {
         { gap: 6, paddingLeft: TITLE_INSET },
       ),
     ],
-    { padding: HEADER_PADDING },
+    {
+      padding: HEADER_PADDING,
+      onClick: () => {
+        if (!expanded.delete(line.session)) expanded.add(line.session);
+      },
+    },
   );
   const parts = [nikol.ui.column([header], { paddingX: PLAN_EDGE - HEADER_PADDING })];
   if (open) parts.push(nikol.ui.spacer(4), nikol.ui.column(rowsOf(plan.tasks).map(itemView), { paddingLeft: TREE_START, paddingRight: PLAN_EDGE }));
@@ -347,6 +376,7 @@ function agentView(line, index) {
     joinAbove: line.joinAbove,
     joinBelow: line.joinBelow,
     menu: line.menu,
+    onClick: () => nikol.run("tab.select", { id: line.tab }),
   });
 }
 
@@ -467,31 +497,6 @@ nikol.register({
   },
   event(name, payload, state) {
     if (name === "folder") reloadPlans(agentLines(state));
-    if (name === "click") {
-      if (payload.id.startsWith("plan:")) {
-        const session = payload.id.slice("plan:".length);
-        if (expanded.has(session)) expanded.delete(session);
-        else expanded.add(session);
-      } else if (payload.id === "workspace.create") nikol.run("workspace.create");
-      else if (payload.id === "project.create") nikol.run("project.form.open");
-      else if (payload.id === "projects.list") nikol.run("lens.popup.toggle", { id: "projects" });
-      else if (payload.id.startsWith("tab:")) nikol.run("tab.select", { id: idOf(payload.id) });
-      else if (payload.id.startsWith("workspace:") || payload.id.startsWith("group:")) nikol.run("workspace.select", { id: idOf(payload.id) });
-    }
-    if (name === "menu") {
-      if (payload.id === "workspace.order") nikol.run("settings.workspaceOrder.set", { order: payload.item });
-      if (payload.id.startsWith("workspace:") && payload.item === "rename") renaming = idOf(payload.id);
-      if (payload.id.startsWith("workspace:") && payload.item.startsWith("edit:")) nikol.run("project.form.open", { id: payload.item.slice("edit:".length) });
-      if (payload.id.startsWith("workspace:") && payload.item === "close") nikol.run("workspace.close", { id: idOf(payload.id) });
-      if (payload.id.startsWith("tab:") && payload.item === "close") nikol.run("tab.close", { id: idOf(payload.id) });
-      if (payload.id.startsWith("tab:") && payload.item === "closeIdle") nikol.run("agent.run.closeIdle", { id: idOf(payload.id) });
-    }
-    if (name === "submit" && payload.id === `rename:${renaming}`) {
-      nikol.run("workspace.rename", { id: renaming, name: payload.text });
-      renaming = null;
-    }
-    if (name === "cancel") renaming = null;
-    if (name === "reorder") nikol.run(...moveOf(payload));
   },
   render(state) {
     const agents = agentLines(state);
