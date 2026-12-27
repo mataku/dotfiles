@@ -218,7 +218,6 @@ export const openTabOf = (session, state) => tabsOf(state).find((tab) => tab.ses
 
 const { ui } = nikol;
 const model = {
-  state: null,
   raw: {},
   loading: new Set(),
   queue: [],
@@ -238,7 +237,6 @@ const model = {
   cursor: null,
   errors: new Map(),
 };
-let tree = null;
 
 const groups = () => groupSessions(rankSessions(model.sessions, model.query, model.found), model.here, nikol.home, model.wide);
 const rows = () => rowsOf(groups(), MAX_ROWS);
@@ -258,7 +256,7 @@ function load() {
   startLoads();
 }
 
-function loaded(id, result) {
+function loaded(id, result, state) {
   model.loading.delete(id);
   const program = id === "files" ? "find" : "rg";
   const failure = failureOf(result, program);
@@ -268,12 +266,12 @@ function loaded(id, result) {
   if (model.loading.size > 0 || model.queue.length > 0) return;
   model.sessions = model.failures.length > 0 ? [] : parseSessions(model.raw);
   model.raw = {};
-  findRoots();
+  findRoots(state);
 }
 
-function findRoots() {
-  const here = hereOf(model.state);
-  const folders = [...new Set([...model.sessions.map((session) => session.folder), ...tabsOf(model.state).map((tab) => tab.directory).filter(isFolder), ...(here ? [here] : [])])];
+function findRoots(state) {
+  const here = hereOf(state);
+  const folders = [...new Set([...model.sessions.map((session) => session.folder), ...tabsOf(state).map((tab) => tab.directory).filter(isFolder), ...(here ? [here] : [])])];
   model.rootsAsked = folders;
   model.roots = new Map();
   askRoots();
@@ -286,13 +284,13 @@ function askRoots() {
 }
 
 // A turn that fails, such as one with a folder Nikol refuses, leaves every folder without a root rather than some.
-function foundRoots(result) {
+function foundRoots(result, state) {
   if (failureOf(result, "sh") !== null) model.roots = new Map();
   else {
     for (const [folder, root] of parseRoots(result.stdout, model.rootsTurn)) model.roots.set(folder, root);
     if (model.roots.size < model.rootsAsked.length) return askRoots();
   }
-  const here = hereOf(model.state);
+  const here = hereOf(state);
   const root = here ? model.roots.get(here) || null : null;
   model.here = root === nikol.home ? null : root;
   model.listed = true;
@@ -319,10 +317,10 @@ function searched(id, result) {
   model.cursor = cursorOf(keysOf(rows()), model.cursor);
 }
 
-function resume(key) {
+function resume(key, state) {
   const session = model.sessions.find((candidate) => candidate.key === key);
   if (!session || !model.listed) return;
-  const open = openTabOf(session, model.state);
+  const open = openTabOf(session, state);
   if (open !== null) {
     nikol.run("tab.select", { id: open.id });
     nikol.popup.close();
@@ -333,17 +331,22 @@ function resume(key) {
     model.errors.set(session.key, "Its folder is gone");
     return;
   }
-  const workspace = root ? workspaceFor(root, model.state, model.roots) : null;
+  const workspace = root ? workspaceFor(root, state, model.roots) : null;
   nikol.run("agent.resume", { app: "claude-code", session: session.id, directory: session.folder, workspace, title: session.title });
   nikol.popup.close();
 }
 
-function onKey({ key, cmd, alt, ctrl }) {
+function select(session, state) {
+  model.cursor = session.key;
+  resume(session.key, state);
+}
+
+function onKey({ key, cmd, alt, ctrl }, state) {
   if (ctrl && !cmd && !alt && key === "o") return toggleOthers();
   if (cmd || alt || ctrl) return;
   if (key === "down") model.cursor = stepCursor(keysOf(rows()), model.cursor, 1);
   else if (key === "up") model.cursor = stepCursor(keysOf(rows()), model.cursor, -1);
-  else if (key === "enter") resume(model.cursor);
+  else if (key === "enter") resume(model.cursor, state);
 }
 
 function toggleOthers() {
@@ -362,12 +365,6 @@ function typed({ text }) {
   model.query = text;
   search();
 }
-
-const redrawAfter = (action) => (payload, state) => {
-  if (state) model.state = state;
-  action(payload);
-  tree = view();
-};
 
 function rowView(session) {
   const error = model.errors.get(session.key);
@@ -388,10 +385,7 @@ function rowView(session) {
     ],
     {
       selected: session.key === model.cursor,
-      onClick: redrawAfter(() => {
-        model.cursor = session.key;
-        resume(session.key);
-      }),
+      onClick: (_, state) => select(session, state),
     },
   );
 }
@@ -399,7 +393,7 @@ function rowView(session) {
 function groupView(group) {
   const parts = [ui.text(group.title, { style: "label", maxLines: 1 }), ui.text(String(group.sessions.length), { style: "dim", grow: false })];
   if (!group.folds) return ui.row(parts, { height: GROUP_HEIGHT, gap: 8, paddingX: PADDING_X });
-  return ui.button("others", [ui.row([ui.text(group.open ? "▾" : "▸", { style: "dim", grow: false }), ...parts], { height: GROUP_HEIGHT, gap: 8, paddingX: PADDING_X })], { onClick: redrawAfter(toggleOthers) });
+  return ui.button("others", [ui.row([ui.text(group.open ? "▾" : "▸", { style: "dim", grow: false }), ...parts], { height: GROUP_HEIGHT, gap: 8, paddingX: PADDING_X })], { onClick: toggleOthers });
 }
 
 function view() {
@@ -411,11 +405,11 @@ function view() {
     [
       ui.text("Session history", { style: "heading", maxLines: 1 }),
       ui.text(statusOf({ failed, listed: model.listed, searching: model.searching, shown, total: model.sessions.length }), { style: "dim", grow: false }),
-      ui.button("reload", [ui.row([busy ? ui.spinner({ size: 14, color: "dim" }) : ui.icon("reload", { size: 14, color: "dim" })], { padding: 4 })], { tooltip: "Reload", onClick: redrawAfter(reload) }),
+      ui.button("reload", [ui.row([busy ? ui.spinner({ size: 14, color: "dim" }) : ui.icon("reload", { size: 14, color: "dim" })], { padding: 4 })], { tooltip: "Reload", onClick: reload }),
     ],
     { height: 36, gap: 8, paddingX: PADDING_X, paddingRight: PADDING_X - 4 },
   );
-  const field = ui.row([ui.textField("query", "", { placeholder: "Search sessions…", onChange: redrawAfter(typed) })], { paddingX: PADDING_X, paddingY: 8 });
+  const field = ui.row([ui.textField("query", "", { placeholder: "Search sessions…", onChange: typed })], { paddingX: PADDING_X, paddingY: 8 });
   const messages = [];
   const message = (text, options) => ui.row([ui.text(text, { maxLines: 1, ...options })], { paddingX: PADDING_X });
   for (const failure of model.failures) messages.push(message(failure, { color: "status.blocked" }));
@@ -432,16 +426,12 @@ function view() {
 }
 
 nikol.register({
-  start(state) {
-    model.state = state;
-    load();
-    tree = view();
-  },
+  key: () => null,
+  start: load,
   event(name, payload, state) {
-    if (state) model.state = state;
     if (name === "exec") {
-      if (LOADS.includes(payload.command)) loaded(payload.command, payload);
-      else if (payload.command === "roots") foundRoots(payload);
+      if (LOADS.includes(payload.command)) loaded(payload.command, payload, state);
+      else if (payload.command === "roots") foundRoots(payload, state);
       else if (payload.command === "search") searched(payload.id, payload);
     } else if (name === "timer") {
       if (payload.id === `search:${model.searches}`) {
@@ -450,12 +440,8 @@ nikol.register({
         if (phrase !== null) nikol.exec("search", { phrase, root: transcriptsOf(nikol.home) }, { id: payload.id, timeout: SEARCH_TIMEOUT_MS });
       }
     } else if (name === "key") {
-      onKey(payload);
+      onKey(payload, state);
     }
-    tree = view();
   },
-  render(state) {
-    if (state) model.state = state;
-    return tree;
-  },
+  render: view,
 });

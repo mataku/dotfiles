@@ -436,3 +436,20 @@ test("an item stays done and nothing is shown when GitHub did not mark it read",
   assert.equal(data["done.json"], done);
   assert.equal(failed.body.children[0].children[0].text, "Nothing waiting");
 });
+
+test("a new state alone is not drawn again, so an item's age stays until the next event", async (t) => {
+  const now = Date.now;
+  t.after(() => {
+    Date.now = now;
+  });
+  const updated = Date.parse("2026-11-20T14:01:59Z");
+  const ageIn = (tree) => rowsOf(tree)[0].children[0].children[1].text;
+  Date.now = () => updated + 60_000;
+  const { calls, render, event } = await open(ON);
+  const loaded = loadOnce(event, [notification()]);
+  const before = calls.length;
+  Date.now = () => updated + 2 * 3_600_000;
+  assert.equal(render({ workspaces: [{ id: 1, name: "nikol", active: true, tabs: [] }] }), loaded);
+  assert.equal(calls.length, before);
+  assert.notEqual(ageIn(event("timer", { id: "poll:0" })), ageIn(loaded));
+});

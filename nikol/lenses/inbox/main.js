@@ -207,7 +207,6 @@ const model = {
   sending: null,
   poll: 0,
 };
-let tree = null;
 let badge;
 let dockCount;
 
@@ -322,11 +321,6 @@ function onTimer(id) {
   if (id === `poll:${model.poll}`) reload();
 }
 
-const redrawAfter = (action) => () => {
-  action();
-  redraw();
-};
-
 const iconButton = (id, icon, tooltip, onClick) => ui.button(id, [ui.row([icon], { padding: 5 })], { tooltip, onClick });
 
 function rowView(item, at) {
@@ -344,17 +338,17 @@ function rowView(item, at) {
             { gap: 2 },
           ),
           ui.text(ageOf(item.updatedAt, at), { style: "dim", width: AGE_WIDTH, align: "end", maxLines: 1 }),
-          iconButton(`done:${key}`, ui.icon("check.svg", { size: 12, color: "dim" }), "Done", redrawAfter(() => markDone(item))),
+          iconButton(`done:${key}`, ui.icon("check.svg", { size: 12, color: "dim" }), "Done", () => markDone(item)),
         ],
         { gap: ROW_GAP, paddingX: ROW_PADDING_X, paddingY: ROW_PADDING_Y, align: "center" },
       ),
     ],
-    { onClick: redrawAfter(() => copy(item)) },
+    { onClick: () => copy(item) },
   );
 }
 
 function headerParts() {
-  const toggle = ui.switch("switch", model.enabled, { onClick: redrawAfter(() => switchTo(!model.enabled)) });
+  const toggle = ui.switch("switch", model.enabled, { onClick: () => switchTo(!model.enabled) });
   if (!model.enabled) return [toggle];
   const count = waiting().length;
   const status = model.loading ? "Updating…" : model.offline ? "Offline" : model.state.fetchedAt ? `Updated ${clockOf(model.state.fetchedAt)}` : "Not loaded yet";
@@ -362,7 +356,7 @@ function headerParts() {
     ...(count > 0 ? [ui.text(String(count), { style: "dim", grow: false })] : []),
     ui.fill(),
     ui.text(status, { style: "dim", grow: false }),
-    model.loading ? ui.row([ui.spinner({ size: 14, color: "dim" })], { padding: 5 }) : iconButton("reload", ui.icon("reload.svg", { size: 14, color: "dim" }), "Reload", redrawAfter(reload)),
+    model.loading ? ui.row([ui.spinner({ size: 14, color: "dim" })], { padding: 5 }) : iconButton("reload", ui.icon("reload.svg", { size: 14, color: "dim" }), "Reload", reload),
     toggle,
   ];
 }
@@ -382,18 +376,13 @@ function body() {
 
 const view = () => ui.panel({ header: headerParts(), body: body(), paddingX: PANEL_PADDING_X });
 
-const redraw = () => {
-  showBadge();
-  tree = view();
-};
-
 nikol.register({
+  key: () => null,
   start() {
     model.enabled = parsed(nikol.data.read(SETTINGS_FILE))?.enabled === true;
     model.state = forSources(readState(parsed(nikol.data.read(STATE_FILE))), SOURCES.map((source) => source.id));
     model.done = readDone(parsed(nikol.data.read(DONE_FILE)));
     if (model.enabled) reload();
-    redraw();
   },
   event(name, payload) {
     if (name === "exec") {
@@ -403,9 +392,9 @@ nikol.register({
     } else if (name === "timer") {
       onTimer(payload.id);
     }
-    redraw();
   },
   render() {
-    return tree;
+    showBadge();
+    return view();
   },
 });

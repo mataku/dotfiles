@@ -172,7 +172,6 @@ const model = {
   shown: false,
   notice: null,
 };
-let tree = null;
 
 const devices = () => [...model.emulators, ...model.simulators];
 const find = (key) => devices().find((device) => device.key === key) ?? null;
@@ -284,21 +283,16 @@ function toggleFold(key) {
   nikol.data.write(FOLDS_FILE, JSON.stringify([...model.folds]));
 }
 
-const redrawAfter = (action) => () => {
-  action();
-  redraw();
-};
-
 const iconButton = (id, icon, tooltip, onClick, size = 14) => ui.button(id, [ui.row([ui.icon(icon, { size, color: "dim" })], { padding: 5 })], { tooltip, onClick });
 const textButton = (id, label, onClick) => ui.button(id, [ui.row([ui.text(label, { style: "dim", grow: false })], { padding: 5 })], { onClick });
-const streamButton = (id, label) => textButton(id, label, redrawAfter(() => nikol.exec.write(VIEWER_ID, STREAM_KEYS.get(id))));
+const streamButton = (id, label) => textButton(id, label, () => nikol.exec.write(VIEWER_ID, STREAM_KEYS.get(id)));
 
 function deviceRow(device) {
   const busy = model.busy.get(device.key);
   const error = model.errors.get(device.key);
   const control = busy
     ? ui.row([ui.text(busy, { style: "dim", grow: false }), ui.spinner({ size: 12 })], { gap: 6 })
-    : iconButton(`act:${device.key}`, device.running ? "icons/stop.svg" : "icons/play.svg", device.running ? "Stop" : "Boot", redrawAfter(() => (device.running ? stop(device) : boot(device))), 11);
+    : iconButton(`act:${device.key}`, device.running ? "icons/stop.svg" : "icons/play.svg", device.running ? "Stop" : "Boot", () => (device.running ? stop(device) : boot(device)), 11);
   return ui.button(
     `row:${device.key}`,
     [
@@ -317,9 +311,9 @@ function deviceRow(device) {
     ],
     {
       tooltip: device.running && !busy ? "Show the screen" : undefined,
-      onClick: redrawAfter(() => {
+      onClick() {
         if (device.running && !busy) openScreen(device);
-      }),
+      },
     },
   );
 }
@@ -338,7 +332,7 @@ function groupRow(group, open) {
         { gap: 6, height: 28, padding: 2 },
       ),
     ],
-    { onClick: redrawAfter(() => toggleFold(group.key)) },
+    { onClick: () => toggleFold(group.key) },
   );
 }
 
@@ -347,7 +341,7 @@ function listView() {
   const header = ui.row(
     [
       ui.text(model.notice ?? "", { style: "dim", maxLines: 2 }),
-      model.listing > 0 ? ui.row([ui.spinner({ size: 14, color: "dim" })], { padding: 5 }) : iconButton("reload", "icons/reload.svg", "Reload", redrawAfter(reload)),
+      model.listing > 0 ? ui.row([ui.spinner({ size: 14, color: "dim" })], { padding: 5 }) : iconButton("reload", "icons/reload.svg", "Reload", reload),
     ],
     { gap: 8, height: 32 },
   );
@@ -361,7 +355,7 @@ function screenView() {
   return ui.panel({
     showTitle: false,
     header: [
-      textButton("back", "‹ Simulators", redrawAfter(() => leaveScreen({ shutDown: true }))),
+      textButton("back", "‹ Simulators", () => leaveScreen({ shutDown: true })),
       ui.text(model.screen.name, { maxLines: 1 }),
       ui.fill(),
       streamButton("home", "Home"),
@@ -372,14 +366,10 @@ function screenView() {
   });
 }
 
-const redraw = () => {
-  tree = model.screen ? screenView() : listView();
-};
-
 nikol.register({
+  key: () => null,
   start() {
     model.folds = readFolds(parsed(nikol.data.read(FOLDS_FILE)));
-    redraw();
   },
   event(name, payload) {
     if (name === "shown") {
@@ -396,9 +386,6 @@ nikol.register({
       else if (payload.id === VIEWER_ID) viewerEnded(payload);
       else if (ACTIONS.has(payload.command)) acted(payload);
     }
-    redraw();
   },
-  render() {
-    return tree;
-  },
+  render: () => (model.screen ? screenView() : listView()),
 });

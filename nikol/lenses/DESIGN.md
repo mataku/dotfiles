@@ -8,8 +8,8 @@ Shared parts for the popup lenses in this folder (`containers`, `session-history
 - Every value of space is a multiple of 4dp, as nikol's own are, except the sizes of what is drawn (a dot, an icon).
 - Every line's text starts and ends 20dp from the edge of the popup: 4dp of the surface and 16dp of the line itself. A selected row's highlight reaches 4dp from the edge, past its text, so that it reads as the row's own. A part that needs another inset on one side sets that side alone (`paddingLeft`, `paddingRight`) rather than a new `paddingX`.
 - A list keeps one cursor on an item, and group headings are never selected.
-- What the user does to a part runs the function written on that part (`onClick`, `onChange`) and never reaches the lens's `event`, which hears only keys, timers and the results of programs. The function takes the item it acts on from where it is written (`() => resume(session.key)`), never from the part's id, and every part the user can click has one: Nikol logs a click on a part drawn without it.
-- A part's function is wrapped in the lens's `redrawAfter(action)`, which runs `action` with the payload and then sets the tree anew, since `event` does not run after it. In a lens that reads the windows' state (`session-history`) it first keeps the state it is given, as `event` does.
+- What the user does to a part runs the function written on that part (`onClick`, `onChange`) and never reaches the lens's `event`, which hears only keys, timers and the results of programs. The function takes the item it acts on from where it is written (`() => perform(container.id)`), never from the part's id, and every part the user can click has one: Nikol logs a click on a part drawn without it.
+- A lens builds its view in `render` and keeps no tree of its own: Nikol calls `render` after `start`, after every `event` and after every function of a part, so a part's function is written directly (`onClick: reload`). It gives `register` a `key` of what its `render` reads of the windows' state, so that a new state alone draws again only when that changed: `key: () => null` for the lists a program printed (`containers`, `session-history`), which read none. A function that needs the windows' state (`session-history`, to resume a session) takes it as its second argument, which is the state at the click, and does not keep a copy.
 - Keys mean the same in every list: `up` / `down` move the cursor, `enter` runs the main action of the row, `r` reloads, and nikol closes a popup on `escape`. In a popup with a text field the field has the letters, so `r` does not reload there; reload with the button.
 
 ## Surface
@@ -38,7 +38,7 @@ The right side is 4dp less, since the reload button keeps 4dp around its icon fo
 ## Reload button
 
 ```js
-ui.button("reload", [ui.row([loading ? ui.spinner({ size: 14, color: "dim" }) : ui.icon("reload", { size: 14, color: "dim" })], { padding: 4 })], { tooltip: "Reload", onClick: redrawAfter(reload) })
+ui.button("reload", [ui.row([loading ? ui.spinner({ size: 14, color: "dim" }) : ui.icon("reload", { size: 14, color: "dim" })], { padding: 4 })], { tooltip: "Reload", onClick: reload })
 ```
 
 `reload` is the lens's own function that reads its list again, the one `r` calls from `event` where that key reloads.
@@ -46,7 +46,7 @@ ui.button("reload", [ui.row([loading ? ui.spinner({ size: 14, color: "dim" }) : 
 ## Search field
 
 ```js
-ui.row([ui.textField("query", "", { placeholder, onChange: redrawAfter(typed) })], { paddingX: 16, paddingY: 8 })
+ui.row([ui.textField("query", "", { placeholder, onChange: typed })], { paddingX: 16, paddingY: 8 })
 ```
 
 `typed` gets `{ text }` after each change. The field has no `onSubmit`: in a popup Return comes to `event` as the key `enter`, like the other keys.
@@ -65,7 +65,7 @@ ui.scroll(rows, { gap: 1, reveal })
 ui.row([ui.text(group.title, { style: "label", maxLines: 1 }), ui.text(count, { style: "dim", grow: false })], { height: 28, gap: 8, paddingX: 16 })
 ```
 
-A heading that folds is wrapped in `ui.button(id, [heading], { onClick: redrawAfter(toggle) })`, with a first child `ui.text(open ? "▾" : "▸", { style: "dim", grow: false })`.
+A heading that folds is wrapped in `ui.button(id, [heading], { onClick: toggle })`, with a first child `ui.text(open ? "▾" : "▸", { style: "dim", grow: false })`.
 
 ## Row
 
@@ -73,11 +73,11 @@ A heading that folds is wrapped in `ui.button(id, [heading], { onClick: redrawAf
 ui.button(
   `row:${item.key}`,
   [ui.row([statusDot, ui.text(item.name, { maxLines: 1 }), ...columns, trailing], { height: 30, gap: 8, paddingX: 16 })],
-  { selected: item.key === cursor, onClick: redrawAfter(() => select(item)) },
+  { selected: item.key === cursor, onClick: () => select(item) },
 )
 ```
 
-`select` stands for what a click on the row does in that lens: it moves the cursor to the row, and where a row has no button of its own for its main action (`session-history`) it runs that action too.
+`select` stands for what a click on the row does in that lens: it moves the cursor to the row, and where a row has no button of its own for its main action (`session-history`) it runs that action too, there with the state of the click: `(_, state) => select(item, state)`.
 
 A row is not set in from its group heading: its dot stands on the line every text starts on, so that the highlight leaves 16dp on each side. Do not put a `ui.spacer` at a row's start to set it in, since the row's `gap` follows the spacer and adds to it. `columns` are `ui.text(value, { width, maxLines: 1, style: "dim" })`, with `align: "end"` for numbers and ages. Every column after the name has a width, so that the columns line up from row to row: an age is such a text 36dp wide, not `ui.age`, which is as wide as its text.
 

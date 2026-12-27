@@ -351,3 +351,11 @@ test("stops the adb server the Android CLI started, unless an Android screen is 
   assert.equal(screen.header[1].text, "Small Phone 36");
   assert.equal(stops(), before);
 });
+
+test("a new state alone is not drawn again, since the panel shows nothing of it", async () => {
+  const { render, event } = await open();
+  const listed = listedWith(event, BOOTED);
+  assert.equal(render({ workspaces: [{ id: 1, name: "nikol", active: true, tabs: [] }] }), listed);
+  const screen = event("click", { id: ROW_A });
+  assert.equal(render({ workspaces: [] }), screen);
+});

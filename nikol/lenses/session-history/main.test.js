@@ -245,3 +245,36 @@ test("more folders than Nikol takes in one list are asked in turns", async () =>
   lens.event("key", { key: "enter" });
   assert.deepEqual(ran(lens.calls)[0], ["agent.resume", { app: "claude-code", session: ID_B, directory: `${HOME}/src/api`, workspace: 1, title: "ログを" }]);
 });
+
+test("a new state alone is not drawn again, so a session's age stays until the next event", async (t) => {
+  const now = Date.now;
+  t.after(() => {
+    Date.now = now;
+  });
+  const updated = 1764806400 * 1000;
+  const ageIn = (tree) => cells(tree, PATH_A).at(-1).text;
+  Date.now = () => updated + 5 * 60_000;
+  const lens = await open();
+  const listed = loaded(lens, {});
+  assert.equal(ageIn(listed), "5m");
+  Date.now = () => updated + 3 * 3_600_000;
+  const before = lens.calls.length;
+  assert.equal(lens.render(state([{ id: 4, active: false, directory: `${HOME}/src/nikol`, session: ID_A }])), listed);
+  assert.equal(lens.calls.length, before);
+  assert.equal(ageIn(lens.event("key", { key: "x" })), "3h");
+});
+
+test("enter goes by the tabs open when it is pressed, though that state was not drawn", async () => {
+  const lens = await open();
+  loaded(lens, {});
+  lens.render(state([{ id: 4, active: false, directory: `${HOME}/src/nikol`, session: ID_A }]));
+  lens.event("key", { key: "enter" });
+  assert.deepEqual(ran(lens.calls), [["tab.select", { id: 4 }], CLOSE]);
+});
+
+test("the folder the list starts from is the shown tab's when the sessions are read, not when the popup opened", async () => {
+  const lens = await open();
+  lens.render({ workspaces: [{ id: 1, active: true, tabs: [{ id: 3, active: true, directory: `${HOME}/src/api`, session: null }] }] });
+  const listed = loaded(lens, {});
+  assert.equal(find(listed, `row:${PATH_B}`).selected, true);
+});

@@ -135,7 +135,6 @@ const model = {
   errors: new Map(),
   poll: 0,
 };
-let tree = null;
 
 const rows = () => rowsOf(groupContainers(model.containers));
 const ids = () => rows().filter((row) => row.container).map((row) => row.container.id);
@@ -198,6 +197,10 @@ function acted(id, result) {
   reload();
 }
 
+function select(container) {
+  model.cursor = container.id;
+}
+
 function onKey({ key, cmd, alt, ctrl }) {
   if (cmd || alt || ctrl) return;
   if (key === "down") model.cursor = stepCursor(ids(), model.cursor, 1);
@@ -205,11 +208,6 @@ function onKey({ key, cmd, alt, ctrl }) {
   else if (key === "enter") perform(model.cursor);
   else if (key === "r") reload();
 }
-
-const redrawAfter = (action) => (payload) => {
-  action(payload);
-  tree = view();
-};
 
 function rowView(container) {
   const busy = model.busy.get(container.id);
@@ -227,7 +225,7 @@ function rowView(container) {
       ];
   const control = busy
     ? ui.row([ui.spinner({ size: 12 })], { padding: 4 })
-    : ui.button(`act:${container.id}`, [ui.row([ui.icon(container.active ? "stop" : "play", { size: 11, color: "dim" })], { padding: 4 })], { tooltip: action.label, onClick: redrawAfter(() => perform(container.id)) });
+    : ui.button(`act:${container.id}`, [ui.row([ui.icon(container.active ? "stop" : "play", { size: 11, color: "dim" })], { padding: 4 })], { tooltip: action.label, onClick: () => perform(container.id) });
   return ui.button(
     `row:${container.id}`,
     [
@@ -243,9 +241,7 @@ function rowView(container) {
     ],
     {
       selected: container.id === model.cursor,
-      onClick: redrawAfter(() => {
-        model.cursor = container.id;
-      }),
+      onClick: () => select(container),
     },
   );
 }
@@ -268,7 +264,7 @@ function view() {
     [
       ui.text("Containers", { style: "heading", maxLines: 1 }),
       ui.text(status, { style: "dim", grow: false }),
-      ui.button("reload", [ui.row([model.loading ? ui.spinner({ size: 14, color: "dim" }) : ui.icon("reload", { size: 14, color: "dim" })], { padding: 4 })], { tooltip: "Reload", onClick: redrawAfter(reload) }),
+      ui.button("reload", [ui.row([model.loading ? ui.spinner({ size: 14, color: "dim" }) : ui.icon("reload", { size: 14, color: "dim" })], { padding: 4 })], { tooltip: "Reload", onClick: reload }),
     ],
     { height: 36, gap: 8, paddingX: 16, paddingRight: 12 },
   );
@@ -282,10 +278,8 @@ function view() {
 }
 
 nikol.register({
-  start() {
-    read();
-    tree = view();
-  },
+  key: () => null,
+  start: read,
   event(name, payload) {
     if (name === "exec") {
       if (payload.command === "ps") listed(payload);
@@ -296,9 +290,6 @@ nikol.register({
     } else if (name === "key") {
       onKey(payload);
     }
-    tree = view();
   },
-  render() {
-    return tree;
-  },
+  render: view,
 });

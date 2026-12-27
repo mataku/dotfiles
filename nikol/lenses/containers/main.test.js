@@ -230,3 +230,9 @@ test("a missing docker shows instead of the list", async () => {
   assert.deepEqual(failed.children[3], { type: "row", children: [{ type: "text", text: "docker was not found in PATH", maxLines: 1, color: "status.blocked" }], paddingX: 16 });
   assert.equal(failed.children.some((part) => part.type === "scroll"), false);
 });
+
+test("a new state alone is not drawn again, since the popup shows nothing of it", async () => {
+  const { render, event } = await open();
+  const listed = event("exec", ended({ command: "ps", stdout: line(WORKER) }));
+  assert.equal(render({ workspaces: [{ id: 1, name: "nikol", active: true, tabs: [] }] }), listed);
+});
