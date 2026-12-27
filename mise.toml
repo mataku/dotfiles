@@ -3,6 +3,7 @@ min_version = "2026.9.5"
 [dotfiles]
 "~/.config/nvim/init.lua" = "nvim/init.lua"
 "~/.config/nvim/lua" = "nvim/lua"
+"~/.config/nvim/lsp" = "nvim/lsp"
 "~/.config/wezterm/wezterm.lua" = "wezterm/wezterm.lua"
 "~/.config/ghostty/config" = "ghostty/config"
 "~/.config/herdr-core/templates" = "herdr-core/templates"
