@@ -15,6 +15,7 @@ export GOPATH="$HOME/go"
 export EDITOR="nvim"
 export HOMEBREW_NO_AUTO_UPDATE=1
 export LANG="ja_JP.UTF-8"
+export LC_MESSAGES="en_US.UTF-8"
 
 export RIPGREP_CONFIG_PATH="$HOME/src/github.com/mataku/dotfiles/ripgrep/ripgreprc"
 
