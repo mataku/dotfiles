@@ -14,11 +14,7 @@ vim.cmd([[
 
   set tags=./tags,tags
   nnoremap <C-]> g<C-]>
-  let NERDTreeShowHidden = 1
-  autocmd vimenter * if !argc() | NERDTree | endif
-  autocmd bufenter * if (winnr("$") == 1 && exists("b:NERDTree") && b:NERDTree.isTabTree()) | q | endif
 
-  
   " Setting options
   set notitle
   set mouse=a
@@ -55,9 +51,6 @@ vim.cmd([[
 
   au FileType go setlocal noexpandtab tabstop=4 shiftwidth=4 autoindent
 
-  au FileType gitcommit set omnifunc=emoji#complete
-  au FileType markdown set omnifunc=emoji#complete
-
   let g:PaperColor_Theme_Options = {
     \   'theme': {
     \     'default.dark': {
@@ -72,13 +65,10 @@ vim.cmd([[
   syntax enable
   set background=dark
   set termguicolors
-
-  " GoTo code navigation.
-  "nmap <silent> gd <Plug>(coc-definition)
-  "nmap <silent> gy <Plug>(coc-type-definition)
-  "nmap <silent> gi <Plug>(coc-implementation)
-  "nmap <silent> gr <Plug>(coc-references)
 ]])
 
 require("config.lazy")
 require("config.markdown")
+
+vim.lsp.enable('ruby_lsp')
+vim.lsp.enable('rust_analyzer')
