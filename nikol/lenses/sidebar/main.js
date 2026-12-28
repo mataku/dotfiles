@@ -192,10 +192,12 @@ function headingOf(state, section) {
   ]);
 }
 
-/** The sections from the top, each with its workspaces; a Nikol that has no projects yet gives none, and then the workspaces are alone. */
+/** The sections from the top, each with its workspaces, that of the projects only while one is open or not done yet; a Nikol that has no projects yet gives none, and then the workspaces are alone. */
 export function sectionsOf(state) {
   const inProjects = (workspace) => (workspace.project ?? null) !== null;
-  return (state.sidebar?.sections ?? ["workspaces"]).map((id) => ({ id, workspaces: (state.workspaces || []).filter((workspace) => inProjects(workspace) === (id === "projects")) }));
+  return (state.sidebar?.sections ?? ["workspaces"])
+    .map((id) => ({ id, workspaces: (state.workspaces || []).filter((workspace) => inProjects(workspace) === (id === "projects")) }))
+    .filter((section) => section.id !== "projects" || section.workspaces.length > 0 || (state.projects ?? []).some((project) => !project.done));
 }
 
 /** What a right click on a workspace offers; a project's title is changed in its form. */
